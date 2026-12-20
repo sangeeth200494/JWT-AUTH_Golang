@@ -1,6 +1,7 @@
 package helpers
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/joho/godotenv"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/models"
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -170,7 +172,7 @@ func GetUserByUserEmail(email string, password string, db *gorm.DB) (*models.Use
 	fmt.Println("bbbbbb")
 
 	// validating the password with user input password
-	errr := models.ValidatePasswords(password, StoredHashed)
+	errr := ValidatePasswords(password, StoredHashed)
 	if errr != nil {
 		return nil, fmt.Errorf("error in validating user: %s", errr.Error())
 	}
@@ -202,4 +204,42 @@ func GetStoredPassword(db *gorm.DB, email string) (string, error) {
 		return "", result.Error // Return error if user not found
 	}
 	return user.Password, nil // Return the stored hashed password
+}
+
+func HashPassword(password string) (string, error) {
+	// GenerateFromPassword returns the bcrypt hash of the password at the given cost.
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return "", fmt.Errorf("Error generate password: %s", err.Error()) // returning the empty string and caused error
+	}
+	return string(hashedPassword), nil // returning the hashed password and nil error
+}
+
+func ValidatePasswords(providedPassword, storedHashedPassword string) error {
+	// comparing the both password
+	errr := bcrypt.CompareHashAndPassword([]byte(storedHashedPassword), []byte(providedPassword))
+	if errr != nil {
+		return fmt.Errorf("error in checking hashed password: %s", errr.Error())
+	}
+	return nil // returning nil error
+}
+
+func CheckPasswordExistence(username, newPassword string, db *gorm.DB) (bool, error) {
+	var user models.User
+
+	// GenerateFromPassword returns the bcrypt hash of the password at the given cost.
+	bytes, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return false, fmt.Errorf("Error generate password: %s", err.Error())
+	}
+
+	// Fetch user from the database
+	errr := db.Where("username = ? AND password = ?", username, bytes).First(&user).Error
+	if errr != nil {
+		if errors.Is(errr, gorm.ErrRecordNotFound) {
+			return false, errors.New("user not found") // returning error user not found
+		}
+		return false, fmt.Errorf("error in retrieving user by username and password %s", errr.Error()) // returning error
+	}
+	return true, nil //returning the password existence
 }

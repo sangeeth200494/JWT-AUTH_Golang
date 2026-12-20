@@ -42,7 +42,10 @@
           </div>
 
           <div class="form-group">
-            <label for="login-password">Password</label>
+            <div class="label-row">
+              <label for="login-password">Password</label>
+              <a href="/forgot" onclick="event.preventDefault(); showView('forgot')">Forgot password?</a>
+            </div>
             <input type="password" id="login-password" class="form-control" placeholder="Enter password" required value="Password123!">
           </div>
 
@@ -104,7 +107,80 @@
       </div>
     </section>
 
-    <!-- 3. PROTECTED DASHBOARD VIEW -->
+    <!-- 3. FORGOT PASSWORD -->
+    <section id="forgot-view" class="view-section hidden">
+      <div class="auth-card">
+        <div class="auth-header">
+          <h2 id="forgot-title">Account recovery</h2>
+          <p id="forgot-subtitle">Enter the email on your account. We'll send a 6-digit code, the same way Google and Facebook confirm it's you.</p>
+        </div>
+
+        <ol class="stepper" aria-label="Recovery steps">
+          <li id="step-email" class="active">Email</li>
+          <li id="step-code">Code</li>
+          <li id="step-password">Password</li>
+        </ol>
+
+        <div id="forgot-alert" class="hidden"></div>
+
+        <form id="form-forgot-email" onsubmit="handleForgotEmail(event)">
+          <div class="form-group">
+            <label for="forgot-email">Email</label>
+            <input type="email" id="forgot-email" class="form-control" placeholder="name@example.com" autocomplete="username" required>
+          </div>
+          <button type="submit" id="btn-forgot-email" class="btn-submit">Send code</button>
+        </form>
+
+        <form id="form-forgot-code" class="hidden" onsubmit="handleForgotVerify(event)">
+          <p class="code-destination" id="forgot-destination"></p>
+          <div class="otp-row" id="otp-row">
+            <input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit 1" autocomplete="one-time-code">
+            <input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit 2">
+            <input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit 3">
+            <input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit 4">
+            <input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit 5">
+            <input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit 6">
+          </div>
+          <button type="submit" id="btn-forgot-verify" class="btn-submit">Verify code</button>
+          <button type="button" id="btn-forgot-resend" class="btn-secondary" onclick="handleForgotResend()">Resend code</button>
+        </form>
+
+        <form id="form-forgot-password" class="hidden" onsubmit="handleForgotReset(event)">
+          <div class="form-group">
+            <label for="forgot-new-password">New password</label>
+            <div class="password-field">
+              <input type="password" id="forgot-new-password" class="form-control" autocomplete="new-password" required>
+              <button type="button" class="ghost-btn" onclick="togglePassword('forgot-new-password', this)">Show</button>
+            </div>
+            <div class="strength"><span id="strength-bar"></span></div>
+            <ul class="req-list" id="password-reqs">
+              <li id="req-length">At least 8 characters</li>
+              <li id="req-letter">At least one letter</li>
+              <li id="req-number">At least one number</li>
+            </ul>
+          </div>
+          <div class="form-group">
+            <label for="forgot-confirm-password">Confirm password</label>
+            <div class="password-field">
+              <input type="password" id="forgot-confirm-password" class="form-control" autocomplete="new-password" required>
+              <button type="button" class="ghost-btn" onclick="togglePassword('forgot-confirm-password', this)">Show</button>
+            </div>
+          </div>
+          <button type="submit" id="btn-forgot-reset" class="btn-submit">Update password</button>
+        </form>
+
+        <div id="forgot-done" class="hidden">
+          <p class="done-copy">Your password is updated. Sign in with the new password.</p>
+          <button type="button" class="btn-submit" onclick="showView('login')">Back to sign in</button>
+        </div>
+
+        <div class="auth-footer">
+          <a href="/login" onclick="event.preventDefault(); showView('login')">Back to sign in</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. PROTECTED DASHBOARD VIEW -->
     <section id="dashboard-view" class="view-section hidden">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
         <div>

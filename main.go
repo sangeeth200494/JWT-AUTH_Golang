@@ -11,6 +11,7 @@ import (
 	"github.com/sangeeth200494/JWT-AUTH_Golang/helpers"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/login"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/middleware"
+	"github.com/sangeeth200494/JWT-AUTH_Golang/passwordreset"
 	userhandlers "github.com/sangeeth200494/JWT-AUTH_Golang/user-handlers"
 )
 
@@ -84,6 +85,9 @@ func main() {
 	router.HandleFunc("/logout", login.LogoutHandler).Methods("POST", "GET")
 	router.HandleFunc("/api/v1/auth/logout", login.LogoutHandler).Methods("POST", "GET")
 	router.HandleFunc("/users", userhandlers.RegisterUser).Methods("POST")
+	router.HandleFunc("/forgot-password", passwordreset.RequestCode).Methods("POST")
+	router.HandleFunc("/forgot-password/verify", passwordreset.VerifyCode).Methods("POST")
+	router.HandleFunc("/forgot-password/reset", passwordreset.ResetPassword).Methods("POST")
 	router.HandleFunc("/users/{id:[0-9]+}", userhandlers.RetrieveUserByID).Methods("GET")
 	router.HandleFunc("/demo-token", demoTokenHandler).Methods("GET", "POST")
 
@@ -113,6 +117,10 @@ func main() {
 
 	router.HandleFunc("/register", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "./static/register.html")
+	}).Methods("GET")
+
+	router.HandleFunc("/forgot", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./static/index.html")
 	}).Methods("GET")
 
 	log.Println(":Listening on :4000")

@@ -18,6 +18,13 @@ function showView(viewName) {
   if (viewName === 'dashboard') {
     loadDashboardSession();
   }
+  if (viewName === 'forgot') {
+    resetForgotFlow();
+  }
+  const nextPath = viewName === 'login' ? '/' : '/#' + viewName;
+  if (window.location.pathname + window.location.hash !== nextPath) {
+    history.replaceState(null, '', nextPath);
+  }
 }
 
 // Alert helper
@@ -277,6 +284,19 @@ function updateNavState(isAuthenticated) {
 
 // Initialization
 document.addEventListener('DOMContentLoaded', async () => {
+  bindOtpInputs();
+  const newPassword = document.getElementById('forgot-new-password');
+  if (newPassword) {
+    newPassword.addEventListener('input', updatePasswordHints);
+  }
+
+  const hash = window.location.hash;
+  const wantsForgot = hash === '#forgot' || window.location.pathname === '/forgot';
+  if (wantsForgot) {
+    showView('forgot');
+    return;
+  }
+
   // Check active session dynamically on initial page load / refresh
   try {
     const res = await fetch(`${API_BASE}/api/v1/auth/session`, {
@@ -287,7 +307,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (data.authenticated) {
         currentSession = data;
         updateNavState(true);
-        if (window.location.hash !== '#register') {
+        if (hash !== '#register') {
           showView('dashboard');
           return;
         }
@@ -299,9 +319,249 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   updateNavState(false);
   const hash = window.location.hash;
-  if (hash === '#register') {
+  const wantsForgot = hash === '#forgot' || window.location.pathname === '/forgot';
+  if (wantsForgot) {
+    showView('forgot');
+  } else if (hash === '#register') {
     showView('register');
   } else {
     showView('login');
   }
 });
+
+let resetSession = { email: '', token: '' };
+let resendTimer = null;
+
+function resetForgotFlow() {
+  resetSession = { email: '', token: '' };
+  clearAlert('forgot-alert');
+  setForgotStep(1);
+  document.getElementById('form-forgot-email').classList.remove('hidden');
+  document.getElementById('form-forgot-code').classList.add('hidden');
+  document.getElementById('form-forgot-password').classList.add('hidden');
+  document.getElementById('forgot-done').classList.add('hidden');
+  document.querySelectorAll('.otp-box').forEach(box => { box.value = ''; });
+  document.getElementById('forgot-new-password').value = '';
+  document.getElementById('forgot-confirm-password').value = '';
+  updatePasswordHints();
+}
+
+function setForgotStep(step) {
+  ['email', 'code', 'password'].forEach((name, index) => {
+    const item = document.getElementById('step-' + name);
+    item.classList.toggle('active', index + 1 === step);
+    item.classList.toggle('done', index + 1 < step);
+  });
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+}
+
+async function handleForgotEmail(e) {
+  if (e) e.preventDefault();
+  const email = document.getElementById('forgot-email').value.trim();
+  await requestResetCode(email, false);
+}
+
+async function handleForgotResend() {
+  if (!resetSession.email) return;
+  await requestResetCode(resetSession.email, true);
+}
+
+async function requestResetCode(email, isResend) {
+  clearAlert('forgot-alert');
+  const button = document.getElementById(isResend ? 'btn-forgot-resend' : 'btn-forgot-email');
+  const original = button.innerText;
+  button.disabled = true;
+  button.innerText = 'Sending...';
+
+  try {
+    const res = await fetch(`${API_BASE}/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    const data = await res.json();
+    if (res.ok && data.code === 200) {
+      resetSession.email = email;
+      document.getElementById('form-forgot-email').classList.add('hidden');
+      document.getElementById('form-forgot-code').classList.remove('hidden');
+      document.getElementById('forgot-destination').innerHTML =
+        `Enter the code sent to <strong>${escapeHtml(data.masked_email || email)}</strong>.`;
+      document.getElementById('forgot-subtitle').innerText = 'Enter the 6-digit code. It expires in 10 minutes.';
+      setForgotStep(2);
+      const note = data.delivery === 'console'
+        ? 'Local mail is on. The code is printed in the terminal running this server.'
+        : 'Check your inbox for the 6-digit code.';
+      showAlert('forgot-alert', note, 'info');
+      startResendCooldown(60);
+      document.querySelector('.otp-box').focus();
+    } else if (data.retry_after_seconds) {
+      showAlert('forgot-alert', data.message, 'info');
+      startResendCooldown(data.retry_after_seconds);
+    } else {
+      showAlert('forgot-alert', data.message || 'Could not send a code.', 'danger');
+    }
+  } catch (err) {
+    showAlert('forgot-alert', `Server connection error: ${err.message}.`, 'danger');
+  } finally {
+    button.disabled = false;
+    button.innerText = original;
+  }
+}
+
+function startResendCooldown(seconds) {
+  const button = document.getElementById('btn-forgot-resend');
+  if (!button) return;
+  clearInterval(resendTimer);
+  let left = seconds;
+  button.disabled = true;
+  button.innerText = `Resend code (${left}s)`;
+  resendTimer = setInterval(() => {
+    left -= 1;
+    if (left <= 0) {
+      clearInterval(resendTimer);
+      button.disabled = false;
+      button.innerText = 'Resend code';
+      return;
+    }
+    button.innerText = `Resend code (${left}s)`;
+  }, 1000);
+}
+
+function bindOtpInputs() {
+  const boxes = Array.from(document.querySelectorAll('.otp-box'));
+  boxes.forEach((box, index) => {
+    box.addEventListener('input', () => {
+      box.value = box.value.replace(/\D/g, '').slice(-1);
+      if (box.value && boxes[index + 1]) boxes[index + 1].focus();
+    });
+    box.addEventListener('keydown', (event) => {
+      if (event.key === 'Backspace' && !box.value && boxes[index - 1]) {
+        boxes[index - 1].focus();
+      }
+    });
+    box.addEventListener('paste', (event) => {
+      const pasted = (event.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 6);
+      if (!pasted) return;
+      event.preventDefault();
+      pasted.split('').forEach((digit, digitIndex) => {
+        if (boxes[digitIndex]) boxes[digitIndex].value = digit;
+      });
+      boxes[Math.min(pasted.length, boxes.length) - 1].focus();
+    });
+  });
+}
+
+function otpValue() {
+  return Array.from(document.querySelectorAll('.otp-box')).map(box => box.value).join('');
+}
+
+async function handleForgotVerify(e) {
+  if (e) e.preventDefault();
+  clearAlert('forgot-alert');
+  const code = otpValue();
+  if (code.length !== 6) {
+    showAlert('forgot-alert', 'Enter all 6 digits.', 'danger');
+    return;
+  }
+  const button = document.getElementById('btn-forgot-verify');
+  button.disabled = true;
+  button.innerText = 'Checking...';
+  try {
+    const res = await fetch(`${API_BASE}/forgot-password/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: resetSession.email, code })
+    });
+    const data = await res.json();
+    if (res.ok && data.reset_token) {
+      resetSession.token = data.reset_token;
+      document.getElementById('form-forgot-code').classList.add('hidden');
+      document.getElementById('form-forgot-password').classList.remove('hidden');
+      document.getElementById('forgot-subtitle').innerText = 'Choose a new password you have not used on this account.';
+      setForgotStep(3);
+      clearAlert('forgot-alert');
+      document.getElementById('forgot-new-password').focus();
+    } else {
+      const remaining = Number.isInteger(data.attempts_remaining)
+        ? ` ${data.attempts_remaining} attempt${data.attempts_remaining === 1 ? '' : 's'} left.`
+        : '';
+      showAlert('forgot-alert', (data.message || 'That code is incorrect.') + remaining, 'danger');
+    }
+  } catch (err) {
+    showAlert('forgot-alert', `Server connection error: ${err.message}.`, 'danger');
+  } finally {
+    button.disabled = false;
+    button.innerText = 'Verify code';
+  }
+}
+
+function updatePasswordHints() {
+  const password = document.getElementById('forgot-new-password')?.value || '';
+  const checks = {
+    'req-length': password.length >= 8,
+    'req-letter': /[A-Za-z]/.test(password),
+    'req-number': /\d/.test(password)
+  };
+  Object.entries(checks).forEach(([id, met]) => {
+    document.getElementById(id)?.classList.toggle('met', met);
+  });
+  const score = Object.values(checks).filter(Boolean).length;
+  const bar = document.getElementById('strength-bar');
+  if (!bar) return;
+  bar.style.width = `${(score / 3) * 100}%`;
+  bar.style.background = score < 2 ? '#ef4444' : score < 3 ? '#f59e0b' : '#10b981';
+}
+
+function togglePassword(inputId, button) {
+  const input = document.getElementById(inputId);
+  const showing = input.type === 'text';
+  input.type = showing ? 'password' : 'text';
+  button.innerText = showing ? 'Show' : 'Hide';
+}
+
+async function handleForgotReset(e) {
+  if (e) e.preventDefault();
+  clearAlert('forgot-alert');
+  const password = document.getElementById('forgot-new-password').value;
+  const confirmPassword = document.getElementById('forgot-confirm-password').value;
+  if (password !== confirmPassword) {
+    showAlert('forgot-alert', "Those passwords don't match.", 'danger');
+    return;
+  }
+  const button = document.getElementById('btn-forgot-reset');
+  button.disabled = true;
+  button.innerText = 'Updating...';
+  try {
+    const res = await fetch(`${API_BASE}/forgot-password/reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        reset_token: resetSession.token,
+        password,
+        confirm_password: confirmPassword
+      })
+    });
+    const data = await res.json();
+    if (res.ok && data.code === 200) {
+      document.getElementById('form-forgot-password').classList.add('hidden');
+      document.getElementById('forgot-done').classList.remove('hidden');
+      document.getElementById('forgot-subtitle').innerText = 'You can sign in with the new password.';
+      setForgotStep(4);
+      document.getElementById('login-email').value = resetSession.email;
+      document.getElementById('login-password').value = '';
+      clearAlert('forgot-alert');
+    } else {
+      showAlert('forgot-alert', data.message || 'Could not update the password.', 'danger');
+    }
+  } catch (err) {
+    showAlert('forgot-alert', `Server connection error: ${err.message}.`, 'danger');
+  } finally {
+    button.disabled = false;
+    button.innerText = 'Update password';
+  }
+}

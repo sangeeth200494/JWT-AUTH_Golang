@@ -7,6 +7,7 @@ import (
 
 	"github.com/joho/godotenv"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/database"
+	"github.com/sangeeth200494/JWT-AUTH_Golang/helpers"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/models"
 )
 
@@ -36,7 +37,7 @@ func RegisterUser(w http.ResponseWriter, r *http.Request) {
 	defer database.DBC(db)
 
 	// Hash the password using bcrypt
-	HashedPASSWORD, errr := models.HashPassword(user.Password)
+	HashedPASSWORD, errr := helpers.HashPassword(user.Password)
 	if errr != nil {
 		json.NewEncoder(w).Encode(&models.APIResponse{Code: 500, Message: "error hashing password", Details: errr.Error()})
 		return
