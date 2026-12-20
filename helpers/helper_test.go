@@ -178,3 +178,27 @@ func TestExtractClaimsFromToken(t *testing.T) {
 		t.Fatalf("expected valid exp claim, got %v", claims["exp"])
 	}
 }
+
+func TestHashAndValidatePassword(t *testing.T) {
+	password := "SecurePassword123!"
+	hash, err := HashPassword(password)
+	if err != nil {
+		t.Fatalf("expected no error hashing password, got: %v", err)
+	}
+	if hash == "" || hash == password {
+		t.Fatal("expected bcrypt hash distinct from plaintext password")
+	}
+	hash2, err := HashPassword(password)
+	if err != nil {
+		t.Fatalf("expected no error on second hash, got: %v", err)
+	}
+	if hash == hash2 {
+		t.Fatal("expected unique salts to produce different hashes")
+	}
+	if err := ValidatePasswords(password, hash); err != nil {
+		t.Fatalf("expected valid password to pass, got: %v", err)
+	}
+	if err := ValidatePasswords("WrongPassword1!", hash); err == nil {
+		t.Fatal("expected wrong password to fail validation")
+	}
+}

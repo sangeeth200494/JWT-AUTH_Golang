@@ -18,7 +18,13 @@ import (
 // corsMiddleware adds CORS headers to allow cross-origin requests
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		origin := r.Header.Get("Origin")
+		if origin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+		} else {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Cookie")
 		w.Header().Set("Access-Control-Allow-Credentials", "true")
@@ -98,30 +104,30 @@ func main() {
 	privateRouter.HandleFunc("/api/v1/auth/session", login.SessionHandler).Methods("GET")
 	privateRouter.HandleFunc("/auth/session", login.SessionHandler).Methods("GET")
 
-	// Static UI Server
+	// Static UI Server with no-cache headers during active development
 	staticFileServer := http.FileServer(http.Dir("./static"))
-	router.PathPrefix("/static/").Handler(http.StripPrefix("/static/", staticFileServer))
+	noCache := func(h http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+			w.Header().Set("Pragma", "no-cache")
+			w.Header().Set("Expires", "0")
+			h.ServeHTTP(w, r)
+		})
+	}
+	router.PathPrefix("/static/").Handler(http.StripPrefix("/static/", noCache(staticFileServer)))
 
 	// Direct UI Page Routes for Browser
-	router.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	serveApp := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+		w.Header().Set("Pragma", "no-cache")
+		w.Header().Set("Expires", "0")
 		http.ServeFile(w, r, "./static/index.html")
-	}).Methods("GET")
-
-	router.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, "./static/login.html")
-	}).Methods("GET")
-
-	router.HandleFunc("/dashboard", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, "./static/dashboard.html")
-	}).Methods("GET")
-
-	router.HandleFunc("/register", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, "./static/register.html")
-	}).Methods("GET")
-
-	router.HandleFunc("/forgot", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, "./static/index.html")
-	}).Methods("GET")
+	}
+	router.HandleFunc("/", serveApp).Methods("GET")
+	router.HandleFunc("/login", serveApp).Methods("GET")
+	router.HandleFunc("/dashboard", serveApp).Methods("GET")
+	router.HandleFunc("/register", serveApp).Methods("GET")
+	router.HandleFunc("/forgot", serveApp).Methods("GET")
 
 	log.Println(":Listening on :4000")
 	err := http.ListenAndServe("localhost:4000", router)

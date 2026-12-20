@@ -3,273 +3,496 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>JWT Authentication Portal</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <title>JWT Auth — Secure Identity Portal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css?v=3">
 </head>
 <body>
 
-  <!-- Top Navigation Bar -->
-  <nav class="navbar">
-    <a href="/" class="nav-brand">
-      🔐 JWT Auth Server
-      <span class="badge">Golang + GORM</span>
-    </a>
-    <div class="nav-links">
-      <button id="nav-login" class="nav-btn" onclick="showView('login')">Sign In</button>
-      <button id="nav-register" class="nav-btn" onclick="showView('register')">Register</button>
-      <button id="nav-dashboard" class="nav-btn" onclick="showView('dashboard')">Dashboard</button>
-      <button id="nav-logout" class="nav-btn hidden" onclick="handleLogout()" style="color: #f87171;">Sign Out</button>
-    </div>
-  </nav>
+  <!-- ===========================
+       AUTH WORKSPACE
+       =========================== -->
+  <div id="auth-shell" class="auth-shell">
+    <header class="auth-topbar">
+      <div class="auth-topbar-inner">
+        <a href="/login" class="brand" onclick="event.preventDefault(); showView('login')">
+          <span class="brand-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+          </span>
+          <span class="brand-text">JWT Auth</span>
+        </a>
 
-  <!-- Main View Container -->
-  <main class="main-container">
-
-    <!-- 1. SIGN IN VIEW -->
-    <section id="login-view" class="view-section">
-      <div class="auth-card">
-        <div class="auth-header">
-          <h2>Welcome Back</h2>
-          <p>Sign in with your email and password. Your session is protected with secure HttpOnly cookies.</p>
-        </div>
-
-        <div id="login-alert" class="hidden"></div>
-
-        <form id="form-login" onsubmit="handleLogin(event)">
-          <div class="form-group">
-            <label for="login-email">Email Address</label>
-            <input type="email" id="login-email" class="form-control" placeholder="user@example.com" required value="user@example.com">
-          </div>
-
-          <div class="form-group">
-            <div class="label-row">
-              <label for="login-password">Password</label>
-              <a href="/forgot" onclick="event.preventDefault(); showView('forgot')">Forgot password?</a>
-            </div>
-            <input type="password" id="login-password" class="form-control" placeholder="Enter password" required value="Password123!">
-          </div>
-
-          <button type="submit" id="btn-login-submit" class="btn-submit">Sign In</button>
-          
-          <button type="button" class="btn-secondary" onclick="handleDemoToken()">
-            ⚡ Instant Demo Login (Generate Test Session)
-          </button>
-        </form>
-
-        <div class="auth-footer">
-          Don't have an account? <a href="javascript:void(0)" onclick="showView('register')">Register here</a>
-        </div>
+        <nav class="auth-topbar-nav" aria-label="Account navigation">
+          <a href="/login" id="top-link-login" class="topbar-link" onclick="event.preventDefault(); showView('login')">Sign in</a>
+          <a href="/register" id="top-link-register" class="topbar-cta" onclick="event.preventDefault(); showView('register')">Create account</a>
+        </nav>
       </div>
-    </section>
+    </header>
 
-    <!-- 2. REGISTRATION VIEW -->
-    <section id="register-view" class="view-section hidden">
-      <div class="auth-card">
-        <div class="auth-header">
-          <h2>Create Account</h2>
-          <p>Register a new user in PostgreSQL with bcrypt-hashed password protection.</p>
-        </div>
-
-        <div id="register-alert" class="hidden"></div>
-
-        <form id="form-register" onsubmit="handleRegister(event)">
-          <div class="form-group">
-            <label for="reg-username">Username *</label>
-            <input type="text" id="reg-username" class="form-control" placeholder="johndoe" required>
-          </div>
-
-          <div class="form-group">
-            <label for="reg-email">Email Address *</label>
-            <input type="email" id="reg-email" class="form-control" placeholder="john@example.com" required>
-          </div>
-
-          <div class="form-group">
-            <label for="reg-password">Password *</label>
-            <input type="password" id="reg-password" class="form-control" placeholder="Secure password" required>
-          </div>
-
-          <div class="form-group">
-            <label for="reg-fullname">Full Name</label>
-            <input type="text" id="reg-fullname" class="form-control" placeholder="John Doe">
-          </div>
-
-          <div class="form-group">
-            <label for="reg-phone">Phone Number</label>
-            <input type="text" id="reg-phone" class="form-control" placeholder="+1 234 567 8900">
-          </div>
-
-          <button type="submit" id="btn-register-submit" class="btn-submit">Create Account</button>
-        </form>
-
-        <div class="auth-footer">
-          Already registered? <a href="javascript:void(0)" onclick="showView('login')">Sign in</a>
-        </div>
-      </div>
-    </section>
-
-    <!-- 3. FORGOT PASSWORD -->
-    <section id="forgot-view" class="view-section hidden">
-      <div class="auth-card">
-        <div class="auth-header">
-          <h2 id="forgot-title">Account recovery</h2>
-          <p id="forgot-subtitle">Enter the email on your account. We'll send a 6-digit code, the same way Google and Facebook confirm it's you.</p>
-        </div>
-
-        <ol class="stepper" aria-label="Recovery steps">
-          <li id="step-email" class="active">Email</li>
-          <li id="step-code">Code</li>
-          <li id="step-password">Password</li>
-        </ol>
-
-        <div id="forgot-alert" class="hidden"></div>
-
-        <form id="form-forgot-email" onsubmit="handleForgotEmail(event)">
-          <div class="form-group">
-            <label for="forgot-email">Email</label>
-            <input type="email" id="forgot-email" class="form-control" placeholder="name@example.com" autocomplete="username" required>
-          </div>
-          <button type="submit" id="btn-forgot-email" class="btn-submit">Send code</button>
-        </form>
-
-        <form id="form-forgot-code" class="hidden" onsubmit="handleForgotVerify(event)">
-          <p class="code-destination" id="forgot-destination"></p>
-          <div class="otp-row" id="otp-row">
-            <input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit 1" autocomplete="one-time-code">
-            <input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit 2">
-            <input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit 3">
-            <input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit 4">
-            <input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit 5">
-            <input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit 6">
-          </div>
-          <button type="submit" id="btn-forgot-verify" class="btn-submit">Verify code</button>
-          <button type="button" id="btn-forgot-resend" class="btn-secondary" onclick="handleForgotResend()">Resend code</button>
-        </form>
-
-        <form id="form-forgot-password" class="hidden" onsubmit="handleForgotReset(event)">
-          <div class="form-group">
-            <label for="forgot-new-password">New password</label>
-            <div class="password-field">
-              <input type="password" id="forgot-new-password" class="form-control" autocomplete="new-password" required>
-              <button type="button" class="ghost-btn" onclick="togglePassword('forgot-new-password', this)">Show</button>
+    <main class="auth-stage">
+      <!-- 1. SIGN IN -->
+      <section id="login-view" class="auth-card view-section" aria-labelledby="login-heading">
+        <div class="card-body">
+          <div class="card-header">
+            <div class="card-badge" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
+                <polyline points="10 17 15 12 10 7"></polyline>
+                <line x1="15" y1="12" x2="3" y2="12"></line>
+              </svg>
             </div>
-            <div class="strength"><span id="strength-bar"></span></div>
-            <ul class="req-list" id="password-reqs">
-              <li id="req-length">At least 8 characters</li>
-              <li id="req-letter">At least one letter</li>
-              <li id="req-number">At least one number</li>
-            </ul>
-          </div>
-          <div class="form-group">
-            <label for="forgot-confirm-password">Confirm password</label>
-            <div class="password-field">
-              <input type="password" id="forgot-confirm-password" class="form-control" autocomplete="new-password" required>
-              <button type="button" class="ghost-btn" onclick="togglePassword('forgot-confirm-password', this)">Show</button>
-            </div>
-          </div>
-          <button type="submit" id="btn-forgot-reset" class="btn-submit">Update password</button>
-        </form>
-
-        <div id="forgot-done" class="hidden">
-          <p class="done-copy">Your password is updated. Sign in with the new password.</p>
-          <button type="button" class="btn-submit" onclick="showView('login')">Back to sign in</button>
-        </div>
-
-        <div class="auth-footer">
-          <a href="/login" onclick="event.preventDefault(); showView('login')">Back to sign in</a>
-        </div>
-      </div>
-    </section>
-
-    <!-- 4. PROTECTED DASHBOARD VIEW -->
-    <section id="dashboard-view" class="view-section hidden">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
-        <div>
-          <h2>Protected Dashboard 🛡️</h2>
-          <p style="color: var(--text-secondary);">Welcome, <strong id="dash-welcome-user" style="color: #60a5fa;">User</strong>! Authenticated session is active.</p>
-        </div>
-        <button class="nav-btn primary" onclick="handleLogout()">Sign Out</button>
-      </div>
-
-      <div class="dashboard-grid">
-        <!-- 1. User Identity Card -->
-        <div class="dashboard-card">
-          <h3>👤 Verified Identity</h3>
-          <div class="claim-row">
-            <span class="claim-label">User ID:</span>
-            <span class="claim-value" id="dash-user-id">-</span>
-          </div>
-          <div class="claim-row">
-            <span class="claim-label">Username:</span>
-            <span class="claim-value" id="dash-username">-</span>
-          </div>
-          <div class="claim-row">
-            <span class="claim-label">Role:</span>
-            <span class="claim-value" id="dash-role">-</span>
-          </div>
-          <div class="claim-row">
-            <span class="claim-label">Account Status:</span>
-            <span class="claim-value" id="dash-status">-</span>
-          </div>
-        </div>
-
-        <!-- 2. Dedicated Authentication Details Card -->
-        <div class="dashboard-card auth-details-card">
-          <div class="auth-details-header">
-            <h3>AUTHENTICATION DETAILS</h3>
-            <span class="auth-mode-pill">🔒 HttpOnly Protection</span>
+            <h1 id="login-heading">Sign in to your account</h1>
+            <p>Enter your credentials to start a secure session.</p>
           </div>
 
-          <div class="auth-details-content">
-            <div class="claim-row">
-              <span class="claim-label">Authentication Status:</span>
-              <span class="claim-value status-badge active" id="auth-status-badge">Active</span>
+          <div id="login-alert" class="hidden" role="alert" aria-live="polite"></div>
+
+          <form id="form-login" onsubmit="handleLogin(event)" novalidate>
+            <div class="form-group">
+              <label for="login-email">Email address</label>
+              <input type="email" id="login-email" class="form-control" placeholder="you@company.com" autocomplete="username" required>
             </div>
 
-            <div class="claim-row">
-              <span class="claim-label">Token Type:</span>
-              <span class="claim-value" id="auth-token-type">Bearer JWT</span>
-            </div>
-
-            <div class="claim-row" style="flex-direction: column; align-items: flex-start; gap: 0.35rem; padding-top: 0.65rem;">
-              <span class="claim-label">Access Token:</span>
-              <div class="masked-token-display">
-                <code class="masked-code" id="auth-masked-token">eyJhbGciOiJIUzUx...••••••••••••••••</code>
-                <span class="masked-shield">🛡️ Masked</span>
+            <div class="form-group">
+              <div class="label-row">
+                <label for="login-password">Password</label>
+                <a href="/forgot" class="link-accent" onclick="event.preventDefault(); showView('forgot')">Forgot password?</a>
+              </div>
+              <div class="password-field">
+                <input type="password" id="login-password" class="form-control" placeholder="Enter your password" autocomplete="current-password" required>
+                <button type="button" class="icon-toggle" aria-label="Show password" onclick="togglePassword('login-password', this)">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                </button>
               </div>
             </div>
 
-            <div class="claim-row">
-              <span class="claim-label">Token Status:</span>
-              <span class="claim-value status-badge valid" id="auth-token-status">Valid</span>
+            <button type="submit" id="btn-login-submit" class="btn-primary">Sign in</button>
+          </form>
+
+          <div class="divider"><span>or</span></div>
+
+          <button type="button" id="btn-demo-login" class="btn-secondary" onclick="handleDemoToken()">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+            </svg>
+            Continue with demo session
+          </button>
+        </div>
+
+        <div class="card-footer">
+          <span>New here?</span>
+          <a href="/register" class="link-accent" onclick="event.preventDefault(); showView('register')">Create an account</a>
+        </div>
+      </section>
+
+      <!-- 2. REGISTER -->
+      <section id="register-view" class="auth-card auth-card-wide view-section hidden" aria-labelledby="register-heading">
+        <div class="card-body">
+          <div class="card-header">
+            <div class="card-badge" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                <circle cx="8.5" cy="7" r="4"></circle>
+                <line x1="20" y1="8" x2="20" y2="14"></line>
+                <line x1="23" y1="11" x2="17" y2="11"></line>
+              </svg>
+            </div>
+            <h1 id="register-heading">Create your account</h1>
+            <p>Set up your profile to authenticate with JWT sessions.</p>
+          </div>
+
+          <div id="register-alert" class="hidden" role="alert" aria-live="polite"></div>
+
+          <form id="form-register" onsubmit="handleRegister(event)" novalidate>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="reg-fullname">Full name</label>
+                <input type="text" id="reg-fullname" class="form-control" placeholder="Alex Morgan" autocomplete="name">
+              </div>
+              <div class="form-group">
+                <label for="reg-phone">Phone <span class="opt-label">(optional)</span></label>
+                <input type="tel" id="reg-phone" class="form-control" placeholder="+1 555 010 2030" autocomplete="tel">
+              </div>
             </div>
 
-            <div class="claim-row">
-              <span class="claim-label">Expiration:</span>
-              <span class="claim-value" id="auth-expiration">-</span>
+            <div class="form-group">
+              <label for="reg-username">Username <span class="req-mark">*</span></label>
+              <input type="text" id="reg-username" class="form-control" placeholder="alex_morgan" autocomplete="username" required>
             </div>
+
+            <div class="form-group">
+              <label for="reg-email">Email address <span class="req-mark">*</span></label>
+              <input type="email" id="reg-email" class="form-control" placeholder="alex@company.com" autocomplete="email" required>
+            </div>
+
+            <div class="form-group">
+              <label for="reg-password">Password <span class="req-mark">*</span></label>
+              <div class="password-field">
+                <input type="password" id="reg-password" class="form-control" placeholder="Create a strong password" autocomplete="new-password" required>
+                <button type="button" class="icon-toggle" aria-label="Show password" onclick="togglePassword('reg-password', this)">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                </button>
+              </div>
+              <ul class="req-pills" id="reg-password-reqs" aria-label="Password requirements">
+                <li id="reg-req-length">8–72 chars</li>
+                <li id="reg-req-letter">1 letter</li>
+                <li id="reg-req-number">1 number</li>
+              </ul>
+            </div>
+
+            <button type="submit" id="btn-register-submit" class="btn-primary">Create account</button>
+          </form>
+        </div>
+
+        <div class="card-footer">
+          <span>Already have an account?</span>
+          <a href="/login" class="link-accent" onclick="event.preventDefault(); showView('login')">Sign in</a>
+        </div>
+      </section>
+
+      <!-- 3. FORGOT PASSWORD -->
+      <section id="forgot-view" class="auth-card view-section hidden" aria-labelledby="forgot-title">
+        <div class="card-body">
+          <div class="card-header">
+            <div class="card-badge" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="4"></circle>
+                <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94"></path>
+              </svg>
+            </div>
+            <h1 id="forgot-title">Reset your password</h1>
+            <p id="forgot-subtitle">Enter your email and we'll send a 6-digit verification code.</p>
+          </div>
+
+          <div class="stepper-wrap" aria-label="Recovery progress">
+            <div class="stepper-track">
+              <div class="stepper-fill" id="stepper-fill"></div>
+            </div>
+            <ol class="stepper">
+              <li id="step-email" class="active"><span class="step-dot">1</span><span>Email</span></li>
+              <li id="step-code"><span class="step-dot">2</span><span>Verify</span></li>
+              <li id="step-password"><span class="step-dot">3</span><span>Reset</span></li>
+            </ol>
+          </div>
+
+          <div id="forgot-alert" class="hidden" role="alert" aria-live="polite"></div>
+
+          <!-- Step 1: Request Code -->
+          <form id="form-forgot-email" onsubmit="handleForgotEmail(event)" novalidate>
+            <div class="form-group">
+              <label for="forgot-email">Email address</label>
+              <input type="email" id="forgot-email" class="form-control" placeholder="you@company.com" autocomplete="email" required>
+            </div>
+            <button type="submit" id="btn-forgot-email" class="btn-primary">Send verification code</button>
+          </form>
+
+          <!-- Step 2: Verify 6-digit Code -->
+          <form id="form-forgot-code" class="hidden" onsubmit="handleForgotVerify(event)" novalidate>
+            <div class="code-callout">
+              <p id="forgot-destination"></p>
+              <span class="countdown-pill" id="forgot-expiry-timer">10:00</span>
+            </div>
+
+            <div class="otp-row" id="otp-row" role="group" aria-label="6-digit verification code">
+              <input class="otp-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Digit 1" autocomplete="one-time-code">
+              <input class="otp-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Digit 2">
+              <input class="otp-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Digit 3">
+              <input class="otp-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Digit 4">
+              <input class="otp-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Digit 5">
+              <input class="otp-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Digit 6">
+            </div>
+
+            <button type="submit" id="btn-forgot-verify" class="btn-primary">Verify code</button>
+
+            <div class="forgot-actions">
+              <button type="button" id="btn-forgot-resend" class="btn-link" onclick="handleForgotResend()">Resend code</button>
+              <span class="sep-dot" aria-hidden="true">&middot;</span>
+              <button type="button" class="btn-link" onclick="restartForgotEmail()">Use another email</button>
+            </div>
+          </form>
+
+          <!-- Step 3: Set New Password -->
+          <form id="form-forgot-password" class="hidden" onsubmit="handleForgotReset(event)" novalidate>
+            <div class="form-group">
+              <label for="forgot-new-password">New password</label>
+              <div class="password-field">
+                <input type="password" id="forgot-new-password" class="form-control" placeholder="Enter a new password" autocomplete="new-password" required>
+                <button type="button" class="icon-toggle" aria-label="Show password" onclick="togglePassword('forgot-new-password', this)">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                </button>
+              </div>
+              <div class="strength-row">
+                <div class="strength-bars" aria-hidden="true">
+                  <span id="sbar-1"></span>
+                  <span id="sbar-2"></span>
+                  <span id="sbar-3"></span>
+                </div>
+                <span class="strength-label" id="strength-label">Enter password</span>
+              </div>
+              <ul class="req-pills" id="password-reqs">
+                <li id="req-length">8–72 chars</li>
+                <li id="req-letter">1 letter</li>
+                <li id="req-number">1 number</li>
+              </ul>
+            </div>
+
+            <div class="form-group">
+              <label for="forgot-confirm-password">Confirm new password</label>
+              <div class="password-field">
+                <input type="password" id="forgot-confirm-password" class="form-control" placeholder="Re-enter your new password" autocomplete="new-password" required>
+                <button type="button" class="icon-toggle" aria-label="Show password" onclick="togglePassword('forgot-confirm-password', this)">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                </button>
+              </div>
+              <p id="confirm-hint" class="field-hint hidden"></p>
+            </div>
+
+            <button type="submit" id="btn-forgot-reset" class="btn-primary">Update password</button>
+          </form>
+
+          <!-- Step 4: Done -->
+          <div id="forgot-done" class="hidden done-state">
+            <div class="done-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+            </div>
+            <h2>Password updated</h2>
+            <p class="done-copy">Your password has been saved and previous sessions were cleared. Sign in with your new password.</p>
+            <button type="button" class="btn-primary" onclick="showView('login')">Back to sign in</button>
           </div>
         </div>
-      </div>
 
-      <!-- 3. Live Protected Route Verification Card -->
-      <div class="dashboard-card" style="margin-top: 1.5rem;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-          <h3>🚀 Live Route Verification (GET /protected)</h3>
-          <button class="nav-btn primary" onclick="testProtectedEndpoint()">Verify Protected Route</button>
+        <div class="card-footer" id="forgot-back-link">
+          <span>Remembered it?</span>
+          <a href="/login" class="link-accent" onclick="event.preventDefault(); showView('login')">Back to sign in</a>
         </div>
-        <p style="color: var(--text-secondary); font-size: 0.85rem; margin-bottom: 0.75rem;">
-          The browser sends the secure authentication session cookie to the Go middleware to verify access:
-        </p>
-        <pre id="protected-endpoint-result" class="code-response">Ready to test...</pre>
+      </section>
+    </main>
+
+    <footer class="auth-footer">
+      <span>Protected with bcrypt password hashing &amp; HS512 HttpOnly sessions</span>
+    </footer>
+  </div>
+
+  <!-- ===========================
+       DASHBOARD WORKSPACE
+       =========================== -->
+  <div id="dashboard-view" class="app-shell view-section hidden">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="topbar-left">
+          <a href="/dashboard" class="brand" onclick="event.preventDefault(); showView('dashboard')">
+            <span class="brand-icon" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+            </span>
+            <span class="brand-text">JWT Auth</span>
+          </a>
+          <span class="crumb-sep" aria-hidden="true">/</span>
+          <span class="crumb-current">Overview</span>
+        </div>
+
+        <div class="topbar-right">
+          <div class="user-chip">
+            <span class="avatar-sm" id="dash-avatar-sm" aria-hidden="true">U</span>
+            <span class="user-chip-name" id="dash-chip-name">User</span>
+          </div>
+          <button id="nav-logout" class="btn-outline-sm" onclick="handleLogout()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+              <polyline points="16 17 21 12 16 7"></polyline>
+              <line x1="21" y1="12" x2="9" y2="12"></line>
+            </svg>
+            Sign out
+          </button>
+        </div>
       </div>
-    </section>
+    </header>
 
-  </main>
+    <main class="workspace">
+      <div class="workspace-header">
+        <div>
+          <h1>Account overview</h1>
+          <p class="workspace-sub">Signed in as <strong id="dash-welcome-user">User</strong> &middot; Live session metadata from <code class="inline-code">/api/v1/auth/session</code></p>
+        </div>
+        <div class="header-actions">
+          <span class="session-pill" id="header-session-pill">
+            <span class="status-dot ok"></span>
+            <span id="header-session-text">Active &middot; &mdash;</span>
+          </span>
+          <button class="btn-outline-sm" id="btn-refresh-session" onclick="loadDashboardSession()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+            </svg>
+            Refresh
+          </button>
+        </div>
+      </div>
 
-  <footer>
-    JWT Authentication System &bull; Golang, Gorilla Mux, GORM PostgreSQL &bull; Production Security &bull; Port 4000
-  </footer>
+      <!-- Balanced Two-Column Grid -->
+      <div class="dashboard-grid">
+        <!-- Left: Account Profile -->
+        <section class="panel">
+          <div class="panel-header">
+            <div class="panel-heading">
+              <span class="panel-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                  <circle cx="12" cy="7" r="4"></circle>
+                </svg>
+              </span>
+              <h2>Account profile</h2>
+            </div>
+            <span class="tag-neutral" id="dash-role-header">user</span>
+          </div>
 
-  <script src="/static/app.js"></script>
+          <div class="panel-body">
+            <div class="profile-hero">
+              <span class="avatar-lg" id="dash-avatar" aria-hidden="true">U</span>
+              <div class="profile-hero-info">
+                <strong id="dash-hero-name">User</strong>
+                <span id="dash-hero-meta">Authenticated account</span>
+              </div>
+            </div>
+
+            <dl class="def-list">
+              <div class="def-row">
+                <dt>User ID</dt>
+                <dd class="mono" id="dash-user-id">&mdash;</dd>
+              </div>
+              <div class="def-row">
+                <dt>Username</dt>
+                <dd id="dash-username">&mdash;</dd>
+              </div>
+              <div class="def-row">
+                <dt>Role</dt>
+                <dd><span class="tag-neutral" id="dash-role">&mdash;</span></dd>
+              </div>
+              <div class="def-row">
+                <dt>Account status</dt>
+                <dd id="dash-status">&mdash;</dd>
+              </div>
+              <div class="def-row">
+                <dt>Session transport</dt>
+                <dd class="mono muted-val">HttpOnly Cookie</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div class="panel-footer">
+            <span>Authenticated via bcrypt-verified credentials and server-signed token.</span>
+          </div>
+        </section>
+
+        <!-- Right: Authentication Details -->
+        <section class="panel">
+          <div class="panel-header">
+            <div class="panel-heading">
+              <span class="panel-icon blue" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                </svg>
+              </span>
+              <h2 class="label-caps">AUTHENTICATION DETAILS</h2>
+            </div>
+            <span class="tag-blue">HttpOnly</span>
+          </div>
+
+          <div class="panel-body">
+            <dl class="def-list">
+              <div class="def-row">
+                <dt>Authentication status</dt>
+                <dd><span class="status-badge active" id="auth-status-badge"><span class="status-dot ok"></span>Active</span></dd>
+              </div>
+              <div class="def-row">
+                <dt>Token type</dt>
+                <dd class="mono" id="auth-token-type">Bearer JWT</dd>
+              </div>
+              <div class="def-row stacked">
+                <dt>Access token</dt>
+                <dd class="masked-token-display">
+                  <code class="masked-code" id="auth-masked-token">••••••••••••••••</code>
+                  <span class="masked-badge">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                    </svg>
+                    Masked
+                  </span>
+                </dd>
+              </div>
+              <div class="def-row">
+                <dt>Token status</dt>
+                <dd><span class="status-badge valid" id="auth-token-status">Valid</span></dd>
+              </div>
+              <div class="def-row">
+                <dt>Expires</dt>
+                <dd class="exp-stack">
+                  <span class="tabular" id="auth-expiration">&mdash;</span>
+                  <small class="tabular" id="metric-time-left">&mdash;</small>
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          <div class="panel-footer info-tint">
+            <span>The full JWT is never returned to this page or saved in <code class="inline-code">localStorage</code> / <code class="inline-code">sessionStorage</code>.</span>
+          </div>
+        </section>
+      </div>
+
+      <!-- Full-Width API Verification Card -->
+      <section class="panel verify-panel">
+        <div class="panel-header">
+          <div class="endpoint-heading">
+            <span class="http-method">GET</span>
+            <code class="endpoint-path">/protected</code>
+            <span class="endpoint-desc">Middleware authentication check</span>
+          </div>
+          <div class="verify-controls">
+            <span class="http-meta hidden" id="protected-http-meta"></span>
+            <button class="btn-outline-sm" onclick="testProtectedEndpoint()">Run request</button>
+          </div>
+        </div>
+        <div class="terminal-wrap">
+          <pre id="protected-endpoint-result" class="code-terminal">Click "Run request" to verify cookie authentication against the protected route.</pre>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <span>JWT Auth Service &middot; Go, Gorilla Mux, GORM &amp; PostgreSQL</span>
+    </footer>
+  </div>
+
+  <!-- Hidden routing compatibility elements -->
+  <div class="hidden" aria-hidden="true">
+    <button id="nav-login"></button>
+    <button id="nav-register"></button>
+    <button id="nav-dashboard"></button>
+  </div>
+
+  <script src="/static/app.js?v=3"></script>
 </body>
 </html>
