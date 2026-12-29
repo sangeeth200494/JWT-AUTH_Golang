@@ -1,6 +1,8 @@
 package helpers
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -22,7 +24,21 @@ func init() {
 // var secretKey = []byte("secret-key")
 // var secretKey = []byte(os.Getenv("JWT_SECRET"))
 
+// JWTSecret returns the signing secret, or an error if it is missing/too short.
+// Never sign or verify with an empty or weak secret: anyone could forge tokens.
+func JWTSecret() ([]byte, error) {
+	secret := os.Getenv("JWT_SECRET")
+	if len(secret) < 32 {
+		return nil, fmt.Errorf("JWT_SECRET is missing or shorter than 32 characters")
+	}
+	return []byte(secret), nil
+}
+
 func CreateToken(userID uint64, username string, createdAt time.Time, updatedAt time.Time, lastLogin time.Time, status string, role string) (string, error) {
+	secret, err := JWTSecret()
+	if err != nil {
+		return "", err
+	}
 	// adding claims into generating token
 	claims := jwt.MapClaims{}
 	claims["user_id"] = userID
@@ -32,11 +48,17 @@ func CreateToken(userID uint64, username string, createdAt time.Time, updatedAt 
 	claims["last_login"] = lastLogin
 	claims["status"] = status
 	claims["role"] = role
-	claims["exp"] = time.Now().Add(time.Hour * 24).Unix()
+	now := time.Now()
+	claims["iat"] = now.Unix()
+	claims["exp"] = now.Add(time.Hour * 24).Unix()
+	jti := make([]byte, 16)
+	if _, err := rand.Read(jti); err == nil {
+		claims["jti"] = hex.EncodeToString(jti)
+	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS512, claims)
 
 	// creates and returns a complete, signed JWT
-	tokenString, err := token.SignedString([]byte(os.Getenv("JWT_SECRET")))
+	tokenString, err := token.SignedString(secret)
 	if err != nil {
 		return "", err
 	}

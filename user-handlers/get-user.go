@@ -8,6 +8,7 @@ import (
 
 	"github.com/gorilla/mux"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/database"
+	"github.com/sangeeth200494/JWT-AUTH_Golang/middleware"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/models"
 )
 
@@ -32,6 +33,15 @@ func RetrieveUserByID(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(&models.APIResponse{Code: 400, Message: "invalid user id", Details: err.Error()})
+		return
+	}
+
+	// Only the user themselves or an admin may view a profile (email/phone).
+	callerID, _ := r.Context().Value(middleware.UserIDKey).(uint64)
+	callerRole, _ := r.Context().Value(middleware.RoleKey).(string)
+	if callerID != id && callerRole != "admin" {
+		w.WriteHeader(http.StatusForbidden)
+		json.NewEncoder(w).Encode(&models.APIResponse{Code: 403, Message: "forbidden", Details: "You can only view your own profile."})
 		return
 	}
 

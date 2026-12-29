@@ -25,47 +25,85 @@ func Home(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+const maxFailedLogins = 5
+
+// dummyHash lets unknown-email logins take the same time as wrong-password
+// logins, so attackers cannot tell which emails are registered by timing.
+const dummyHash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
+
+type loginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
 // LoginHandler authenticates the user, sets a secure HttpOnly cookie, and returns safe user session data
 func LoginHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	var u models.User
-	err := json.NewDecoder(r.Body).Decode(&u)
-	if err != nil {
+	var req loginRequest
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<14)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(&models.APIResponse{Code: 400, Message: "invalid request payload", Details: err.Error()})
+		json.NewEncoder(w).Encode(&models.APIResponse{Code: 400, Message: "invalid request payload", Details: "Enter a valid email and password."})
 		return
 	}
+	email := strings.ToLower(strings.TrimSpace(req.Email))
 
-	// connect to database
 	db, err := database.DBConnection()
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(&models.APIResponse{Code: 500, Message: "database connection failed", Details: err.Error()})
+		json.NewEncoder(w).Encode(&models.APIResponse{Code: 500, Message: "database connection failed", Details: "Unable to reach the database right now."})
 		return
 	}
-	defer database.DBC(db)
 
-	// check user existence by email and password
-	user, err := helpers.GetUserByUserEmail(u.Email, u.Password, db)
-	if err != nil {
+	// One query for the whole login (before: two queries per login).
+	var user models.User
+	result := db.Where("LOWER(email) = ? AND deleted_at IS NULL", email).First(&user)
+	if result.Error != nil {
+		_ = helpers.ValidatePasswords(req.Password, dummyHash)
 		w.WriteHeader(http.StatusUnauthorized)
-		if errors.Is(err, gorm.ErrRecordNotFound) || strings.Contains(err.Error(), "record not found") || strings.Contains(err.Error(), "hashed password") {
-			json.NewEncoder(w).Encode(&models.APIResponse{Code: 401, Message: "invalid email or password", Details: "Invalid email or password"})
-			return
-		}
-		json.NewEncoder(w).Encode(&models.APIResponse{Code: 401, Message: "authentication failed", Details: "Invalid credentials"})
+		json.NewEncoder(w).Encode(&models.APIResponse{Code: 401, Message: "invalid email or password", Details: "Invalid email or password"})
 		return
 	}
 
-	// generate token
+	if user.LockStatus || user.FailedLoginAttempts >= maxFailedLogins {
+		w.WriteHeader(http.StatusTooManyRequests)
+		json.NewEncoder(w).Encode(&models.APIResponse{Code: 429, Message: "account locked", Details: "Too many failed attempts. Reset your password to unlock."})
+		return
+	}
+	if user.Status != "" && user.Status != "active" {
+		w.WriteHeader(http.StatusForbidden)
+		json.NewEncoder(w).Encode(&models.APIResponse{Code: 403, Message: "account not active", Details: "This account is not active."})
+		return
+	}
+
+	if err := helpers.ValidatePasswords(req.Password, user.Password); err != nil {
+		attempts := user.FailedLoginAttempts + 1
+		db.Model(&models.User{}).Where("id = ?", user.ID).Updates(map[string]interface{}{
+			"failed_login_attempts": attempts,
+			"lock_status":           attempts >= maxFailedLogins,
+		})
+		w.WriteHeader(http.StatusUnauthorized)
+		json.NewEncoder(w).Encode(&models.APIResponse{Code: 401, Message: "invalid email or password", Details: "Invalid email or password"})
+		return
+	}
+
+	now := time.Now().UTC()
+	db.Model(&models.User{}).Where("id = ?", user.ID).Updates(map[string]interface{}{
+		"failed_login_attempts": 0,
+		"lock_status":           false,
+		"last_login":            now,
+	})
+	user.LastLogin = now
+
 	token, err := helpers.CreateToken(user.ID, user.Username, user.CreatedAt, user.UpdatedAt, user.LastLogin, user.Status, user.Role)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(&models.APIResponse{Code: 500, Message: "server error generating token", Details: err.Error()})
+		json.NewEncoder(w).Encode(&models.APIResponse{Code: 500, Message: "server error generating token", Details: "Unable to sign in right now."})
 		return
 	}
 
-	// Set secure HttpOnly cookie for production session management
 	http.SetCookie(w, &http.Cookie{
 		Name:     "jwt_token",
 		Value:    token,
@@ -81,7 +119,7 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"code":    200,
 		"message": "login successful",
-		"token":   token, // Provided for external API clients; web UI uses HttpOnly cookie
+		"token":   token,
 		"user": map[string]interface{}{
 			"id":       user.ID,
 			"username": user.Username,
@@ -95,6 +133,29 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 // LogoutHandler clears the HttpOnly authentication cookie
 func LogoutHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+
+	// Revoke the presented token server-side, so a copied token
+	// stops working at logout instead of living until expiry.
+	raw := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	if raw == "" {
+		if c, err := r.Cookie("jwt_token"); err == nil {
+			raw = strings.TrimSpace(c.Value)
+		}
+	}
+	if raw != "" {
+		if claims, err := helpers.ExtractClaimsFromToken(raw); err == nil {
+			if jti, ok := claims["jti"].(string); ok && jti != "" {
+				if db, err := database.DBConnection(); err == nil {
+					exp := time.Now().Add(24 * time.Hour)
+					if e, ok := claims["exp"].(float64); ok {
+						exp = time.Unix(int64(e), 0)
+					}
+					db.Exec("INSERT INTO revoked_tokens (jti, expires_at) VALUES (?, ?) ON CONFLICT (jti) DO NOTHING", jti, exp)
+					db.Exec("DELETE FROM revoked_tokens WHERE expires_at < NOW()")
+				}
+			}
+		}
+	}
 
 	// Clear the jwt_token cookie
 	http.SetCookie(w, &http.Cookie{

@@ -372,6 +372,7 @@ func ResetPassword(w http.ResponseWriter, r *http.Request) {
 			"updated_at":            now,
 			"failed_login_attempts": 0,
 			"lock_status":           false,
+			"tokens_valid_after":    now,
 		}).Error; err != nil {
 			return err
 		}
