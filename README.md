@@ -30,7 +30,7 @@ Built to show real backend engineering: security first, then clean structure.
 
 | Area | Choice |
 |---|---|
-| Language | Go 1.23 |
+| Language | Go 1.26 |
 | Router | Gorilla Mux |
 | Database | PostgreSQL 16 + GORM |
 | Auth | golang-jwt v5, bcrypt |
