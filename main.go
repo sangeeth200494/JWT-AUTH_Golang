@@ -149,7 +149,7 @@ func main() {
 	router.HandleFunc("/forgot", serveApp).Methods("GET")
 
 	log.Println(":Listening on :4000")
-	err := http.ListenAndServe("localhost:4000", router)
+	err := http.ListenAndServe(":4000", router)
 	if err != nil {
 		fmt.Println("Could not start the server", err)
 	}
