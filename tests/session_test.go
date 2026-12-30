@@ -15,7 +15,7 @@ import (
 )
 
 func init() {
-	if os.Getenv("JWT_SECRET") == "" {
+	if len(os.Getenv("JWT_SECRET")) < 32 {
 		os.Setenv("JWT_SECRET", "test-secret-key-1234567890-jwt-secret-testing")
 	}
 }
