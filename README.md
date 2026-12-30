@@ -62,7 +62,7 @@ in the server terminal instead of emailed.
 | `ALLOWED_ORIGINS` | Comma-separated CORS allowlist (localhost is built in) |
 | `ENABLE_DEMO_TOKEN` | `true` only for local demos; never in production |
 | `MAIL_MODE` | `log` for local testing, `smtp` for real email |
-| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM` | SMTP delivery |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM` | SMTP delivery (Brevo free tier works: `smtp-relay.brevo.com:587`) |
 
 ## API
 
@@ -129,3 +129,21 @@ CD workflow, which re-validates and builds the release binary.
 ## License
 
 MIT
+
+## Real email for password reset (Brevo, free)
+
+1. Create a free account at brevo.com (300 emails/day, free forever).
+2. Verify a sender: **Senders & IP → Senders → Add a sender** (your email), and click the confirmation link Brevo mails you.
+3. Create an SMTP key: **SMTP & API → SMTP → Generate a new SMTP key**.
+4. Set in `.env` (never commit real values):
+
+```env
+MAIL_MODE=smtp
+SMTP_HOST=smtp-relay.brevo.com
+SMTP_PORT=587
+SMTP_USER=<your Brevo login email>
+SMTP_PASSWORD=<your Brevo SMTP key>
+SMTP_FROM=<your verified sender email>
+```
+
+Sending is TLS-only (STARTTLS required, TLS 1.2+), with 10s connect / 30s total timeouts so a slow mail server cannot hang requests. Codes are 6 digits, hashed at rest, expire in 10 minutes, max 5 verify attempts, max 3 sends per 15 minutes.

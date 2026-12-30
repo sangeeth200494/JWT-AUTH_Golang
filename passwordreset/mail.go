@@ -28,6 +28,9 @@ func sendResetCode(to, username, code string) (string, error) {
 		log.Printf("[password-reset] verification code for %s: %s", to, code)
 		return "console", nil
 	}
+	if mode != "smtp" {
+		return "", fmt.Errorf("unknown MAIL_MODE %q (use log or smtp)", mode)
+	}
 
 	host := strings.TrimSpace(os.Getenv("SMTP_HOST"))
 	port := strings.TrimSpace(os.Getenv("SMTP_PORT"))
@@ -37,8 +40,8 @@ func sendResetCode(to, username, code string) (string, error) {
 	if from == "" {
 		from = user
 	}
-	if host == "" || port == "" || from == "" {
-		return "", fmt.Errorf("smtp is not configured (SMTP_HOST, SMTP_PORT, SMTP_FROM)")
+	if host == "" || port == "" || from == "" || user == "" || pass == "" {
+		return "", fmt.Errorf("smtp is not configured (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM)")
 	}
 	if containsCRLF(from) {
 		return "", fmt.Errorf("invalid SMTP_FROM header value")
@@ -76,6 +79,7 @@ func sendResetCode(to, username, code string) (string, error) {
 		"To: " + to,
 		"Subject: " + subject,
 		"Date: " + time.Now().UTC().Format(time.RFC1123Z),
+		"Message-ID: <" + randomBoundary() + "@" + messageIDDomain(from) + ">",
 		"MIME-Version: 1.0",
 		fmt.Sprintf("Content-Type: multipart/alternative; boundary=%q", boundary),
 		"",
@@ -96,33 +100,38 @@ func sendResetCode(to, username, code string) (string, error) {
 	addr := net.JoinHostPort(host, port)
 	auth := smtp.PlainAuth("", user, pass, host)
 
-	var client *smtp.Client
+	// Hard timeouts: a slow mail server must never hang a request.
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	var conn net.Conn
 	var err error
 	if port == "465" {
-		conn, dialErr := tls.Dial("tcp", addr, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
-		if dialErr != nil {
-			return "", dialErr
-		}
-		client, err = smtp.NewClient(conn, host)
+		conn, err = tls.DialWithDialer(dialer, "tcp", addr, tlsConfig)
 	} else {
-		client, err = smtp.Dial(addr)
+		conn, err = dialer.Dial("tcp", addr)
 	}
 	if err != nil {
+		return "", err
+	}
+	conn.SetDeadline(time.Now().Add(30 * time.Second))
+	client, err := smtp.NewClient(conn, host)
+	if err != nil {
+		conn.Close()
 		return "", err
 	}
 	defer client.Close()
 
 	if port != "465" {
-		if ok, _ := client.Extension("STARTTLS"); ok {
-			if err := client.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
-				return "", err
-			}
+		// TLS is mandatory: never send credentials or codes in plain text.
+		if ok, _ := client.Extension("STARTTLS"); !ok {
+			return "", fmt.Errorf("smtp server does not support STARTTLS; refusing plain-text send")
 		}
-	}
-	if user != "" {
-		if err := client.Auth(auth); err != nil {
+		if err := client.StartTLS(tlsConfig); err != nil {
 			return "", err
 		}
+	}
+	if err := client.Auth(auth); err != nil {
+		return "", err
 	}
 	if err := client.Mail(from); err != nil {
 		return "", err
@@ -153,4 +162,11 @@ func randomBoundary() string {
 		return "jwt-auth-reset-boundary"
 	}
 	return "boundary-" + hex.EncodeToString(b)
+}
+
+func messageIDDomain(from string) string {
+	if i := strings.LastIndex(from, "@"); i >= 0 && i < len(from)-1 {
+		return from[i+1:]
+	}
+	return "localhost"
 }
