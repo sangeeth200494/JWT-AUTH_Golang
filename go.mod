@@ -1,6 +1,6 @@
 module github.com/sangeeth200494/JWT-AUTH_Golang
 
-go 1.26.0
+go 1.26.12
 
 require (
 	github.com/golang-jwt/jwt/v5 v5.4.0
