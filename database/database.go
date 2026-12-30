@@ -1,6 +1,7 @@
 package database
 
 import (
+	"database/sql"
 	"fmt"
 	"log"
 	"os"
@@ -107,6 +108,21 @@ func migrate(db *gorm.DB) error {
 	);
 	CREATE INDEX IF NOT EXISTS idx_password_resets_email_consumed ON password_resets (email, consumed);
 	CREATE INDEX IF NOT EXISTS idx_password_resets_token_hash ON password_resets (reset_token_hash);`).Error
+}
+
+// PoolStats returns the current PostgreSQL connection pool statistics if initialized.
+func PoolStats() (sql.DBStats, bool) {
+	mu.Lock()
+	db := shared
+	mu.Unlock()
+	if db == nil {
+		return sql.DBStats{}, false
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return sql.DBStats{}, false
+	}
+	return sqlDB.Stats(), true
 }
 
 // DBC is kept for compatibility. The pool is shared, so per-request

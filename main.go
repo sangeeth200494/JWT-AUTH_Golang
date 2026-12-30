@@ -12,6 +12,7 @@ import (
 	"github.com/gorilla/mux"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/helpers"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/login"
+	"github.com/sangeeth200494/JWT-AUTH_Golang/metrics"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/middleware"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/models"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/passwordreset"
@@ -101,6 +102,10 @@ func main() {
 		log.Fatalf("refusing to start: %v", err)
 	}
 	router := mux.NewRouter()
+	router.Use(metrics.Middleware)
+
+	// Prometheus metrics endpoint (scraped by Prometheus inside Docker)
+	router.Handle("/metrics", metrics.Handler()).Methods("GET")
 
 	// Public API Endpoints
 	router.HandleFunc("/Home", login.Home).Methods("GET")

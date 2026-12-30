@@ -47,6 +47,58 @@ services:
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
       ENABLE_DEMO_TOKEN: ${ENABLE_DEMO_TOKEN:-false}
 
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: jwt_auth_prometheus
+    restart: unless-stopped
+    depends_on:
+      - app
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: jwt_auth_grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    ports:
+      - "${GRAFANA_PORT:-3001}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/jwt-auth-capacity.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+
+  k6:
+    image: grafana/k6:0.55.2
+    container_name: jwt_auth_k6
+    profiles: ["loadtest"]
+    depends_on:
+      - app
+    environment:
+      BASE_URL: http://app:4000
+      PEAK_VUS: ${PEAK_VUS:-100}
+      HOLD_DURATION: ${HOLD_DURATION:-30s}
+    volumes:
+      - ./monitoring/loadtest:/scripts:ro
+    command: ["run", "/scripts/loadtest.js"]
+
 volumes:
   jwt_auth_volume:
     name: jwt_auth_volume
+  prometheus_data:
+    name: jwt_auth_prometheus_data
+  grafana_data:
+    name: jwt_auth_grafana_data

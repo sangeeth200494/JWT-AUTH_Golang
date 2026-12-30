@@ -107,6 +107,28 @@ static/              web UI (login, register, dashboard, reset)
 tests/               session and frontend security tests
 ```
 
+## Observability & Load Testing (Grafana + Prometheus + k6)
+
+Running `docker compose up -d --build` also launches Prometheus and Grafana with a pre-built **JWT Auth — Capacity & Load Testing** dashboard:
+
+| Service | URL | Notes |
+|---|---|---|
+| Go API & Web UI | <http://localhost:4000> | Exposes `/metrics` for Prometheus |
+| Grafana Dashboard | <http://localhost:3001> | Default login: `admin` / `admin` (set `GRAFANA_ADMIN_USER`/`GRAFANA_ADMIN_PASSWORD` in `.env`). Opens straight to **JWT Auth — Capacity & Load Testing** |
+| Prometheus | <http://localhost:9090> | Scrapes `app:4000/metrics` every 5s |
+
+To send thousands of concurrent requests and watch RPS, p50/p95/p99 latency, error rate, DB pool contention, CPU, memory, and goroutines live in Grafana:
+
+```bash
+docker compose --profile loadtest run --rm k6
+```
+
+Customize load intensity with environment variables:
+
+```powershell
+$env:PEAK_VUS=250; $env:HOLD_DURATION="45s"; docker compose --profile loadtest run --rm k6
+```
+
 ## Tests and quality gates
 
 ```bash
