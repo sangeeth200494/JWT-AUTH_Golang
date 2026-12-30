@@ -1,7 +1,6 @@
 package models
 
 import (
-	"fmt"
 	"time"
 )
 
@@ -36,6 +35,6 @@ type APIResponse struct {
 	Details interface{} `json:"details"`
 }
 
-func (e *APIResponse) Error() string {
-	return fmt.Sprintf("Error%d:%s", e.Code, e.Message)
+func (a *APIResponse) Error() string {
+	panic("unimplemented")
 }

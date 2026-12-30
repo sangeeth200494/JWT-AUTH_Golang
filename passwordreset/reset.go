@@ -22,7 +22,6 @@ import (
 	"github.com/sangeeth200494/JWT-AUTH_Golang/helpers"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/models"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 const (
@@ -33,7 +32,7 @@ const (
 	sendWindow        = 15 * time.Minute
 	resendCooldown    = 60 * time.Second
 	genericNotFound   = "We couldn't find an account with that email."
-	codeSentMessage   = "Verification code sent. It expires in 10 minutes."
+	codeSentMessage   = "We sent a 6-digit code. It expires in 10 minutes."
 )
 
 type resetRecord struct {
@@ -92,12 +91,12 @@ func RequestCode(w http.ResponseWriter, r *http.Request) {
 
 	db, err := database.DBConnection()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "Unable to start a password reset right now. Try again shortly."})
+		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "We couldn't start a password reset right now. Try again shortly."})
 		return
 	}
 	defer database.DBC(db)
 	if err := ensureSchema(db); err != nil {
-		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "Unable to start a password reset right now. Try again shortly."})
+		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "We couldn't start a password reset right now. Try again shortly."})
 		return
 	}
 
@@ -108,22 +107,19 @@ func RequestCode(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, apiResponse{Code: 404, Message: genericNotFound})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "Unable to look up that account. Try again shortly."})
+		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "We couldn't look up that account. Try again shortly."})
 		return
 	}
-
-	now := time.Now().UTC()
 
 	var latest resetRecord
 	recent := db.Where("user_id = ? AND consumed = ?", user.ID, false).Order("id desc").First(&latest)
 	if recent.Error == nil {
-		wait := resendCooldown - now.Sub(latest.CreatedAt.UTC())
+		wait := resendCooldown - time.Since(latest.CreatedAt)
 		if wait > 0 {
-			secs := int(wait.Seconds()) + 1
 			writeJSON(w, http.StatusTooManyRequests, apiResponse{
 				Code:              429,
-				Message:           fmt.Sprintf("A code was just sent. Try again in %ds.", secs),
-				RetryAfterSeconds: secs,
+				Message:           "A code was just sent. You can request another in a moment.",
+				RetryAfterSeconds: int(wait.Seconds()) + 1,
 				MaskedEmail:       maskEmail(email),
 			})
 			return
@@ -131,15 +127,12 @@ func RequestCode(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var sent int64
-	windowStart := now.Add(-sendWindow)
-	if err := db.Model(&resetRecord{}).Where("user_id = ? AND created_at > ?", user.ID, windowStart).Count(&sent).Error; err != nil {
-		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "Unable to check reset limits right now. Try again shortly."})
-		return
-	}
+	windowStart := time.Now().Add(-sendWindow)
+	db.Model(&resetRecord{}).Where("user_id = ? AND created_at > ?", user.ID, windowStart).Count(&sent)
 	if sent >= maxSendsPerWindow {
 		writeJSON(w, http.StatusTooManyRequests, apiResponse{
 			Code:              429,
-			Message:           "Too many codes requested. Wait 15 minutes and try again.",
+			Message:           "Too many codes were requested. Wait 15 minutes, then try again.",
 			RetryAfterSeconds: int(sendWindow.Seconds()),
 		})
 		return
@@ -147,26 +140,21 @@ func RequestCode(w http.ResponseWriter, r *http.Request) {
 
 	code, err := newCode()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "Unable to generate a reset code. Try again."})
+		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "We couldn't create a reset code. Try again."})
 		return
 	}
+
+	db.Model(&resetRecord{}).Where("user_id = ? AND consumed = ?", user.ID, false).Update("consumed", true)
 
 	record := resetRecord{
 		UserID:    user.ID,
 		Email:     email,
 		CodeHash:  hashSecret(code),
-		ExpiresAt: now.Add(codeTTL),
-		CreatedAt: now,
+		ExpiresAt: time.Now().Add(codeTTL),
+		CreatedAt: time.Now(),
 	}
-
-	err = db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&resetRecord{}).Where("user_id = ? AND consumed = ?", user.ID, false).Update("consumed", true).Error; err != nil {
-			return err
-		}
-		return tx.Create(&record).Error
-	})
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "Unable to create a reset code. Try again."})
+	if err := db.Create(&record).Error; err != nil {
+		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "We couldn't create a reset code. Try again."})
 		return
 	}
 
@@ -174,7 +162,7 @@ func RequestCode(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		db.Model(&record).Update("consumed", true)
 		log.Printf("password reset email failed for user %d: %v", user.ID, err)
-		writeJSON(w, http.StatusBadGateway, apiResponse{Code: 502, Message: "Unable to deliver the verification code. Check mail settings and try again."})
+		writeJSON(w, http.StatusBadGateway, apiResponse{Code: 502, Message: "We couldn't send the code. Try again in a moment."})
 		return
 	}
 
@@ -190,115 +178,87 @@ func RequestCode(w http.ResponseWriter, r *http.Request) {
 func VerifyCode(w http.ResponseWriter, r *http.Request) {
 	var body verifyRequest
 	if err := decode(w, r, &body); err != nil {
-		writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "Enter the 6-digit code sent to your email."})
+		writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "Enter the 6-digit code from your email."})
 		return
 	}
 	email, err := normalizeEmail(body.Email)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "Enter the email address used to request the code."})
+		writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "Enter the email you used to request the code."})
 		return
 	}
 	code := strings.TrimSpace(body.Code)
 	if len(code) != 6 || !digitsOnly(code) {
-		writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "Enter a valid 6-digit verification code."})
+		writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "Enter the 6-digit code from your email."})
 		return
 	}
 
 	db, err := database.DBConnection()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "Unable to verify that code. Try again."})
+		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "We couldn't verify that code. Try again."})
 		return
 	}
 	defer database.DBC(db)
 	if err := ensureSchema(db); err != nil {
-		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "Unable to verify that code. Try again."})
+		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "We couldn't verify that code. Try again."})
 		return
 	}
 
-	now := time.Now().UTC()
-	var status int
-	var resp apiResponse
+	var record resetRecord
+	err = db.Where("email = ? AND consumed = ? AND verified_at IS NULL", email, false).Order("id desc").First(&record).Error
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "That code is incorrect or no longer valid. Request a new one."})
+		return
+	}
+	if time.Now().After(record.ExpiresAt) {
+		db.Model(&record).Update("consumed", true)
+		writeJSON(w, http.StatusGone, apiResponse{Code: 410, Message: "This code has expired. Request a new one."})
+		return
+	}
+	if record.Attempts >= maxVerifyAttempts {
+		db.Model(&record).Update("consumed", true)
+		writeJSON(w, http.StatusTooManyRequests, apiResponse{Code: 429, Message: "Too many incorrect codes. Request a new one."})
+		return
+	}
 
-	txErr := db.Transaction(func(tx *gorm.DB) error {
-		var record resetRecord
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("LOWER(email) = ? AND consumed = ? AND verified_at IS NULL", email, false).
-			Order("id desc").
-			First(&record).Error
-		if err != nil {
-			status = http.StatusBadRequest
-			resp = apiResponse{Code: 400, Message: "That code is incorrect or no longer valid. Request a new one."}
-			return nil
+	if !hashesEqual(record.CodeHash, hashSecret(code)) {
+		record.Attempts++
+		db.Model(&record).Update("attempts", record.Attempts)
+		remaining := maxVerifyAttempts - record.Attempts
+		if remaining <= 0 {
+			db.Model(&record).Update("consumed", true)
+			writeJSON(w, http.StatusTooManyRequests, apiResponse{Code: 429, Message: "Too many incorrect codes. Request a new one.", AttemptsRemaining: 0})
+			return
 		}
-		if now.After(record.ExpiresAt.UTC()) {
-			if err := tx.Model(&record).Update("consumed", true).Error; err != nil {
-				return err
-			}
-			status = http.StatusGone
-			resp = apiResponse{Code: 410, Message: "This code has expired. Request a new one."}
-			return nil
-		}
-		if record.Attempts >= maxVerifyAttempts {
-			if err := tx.Model(&record).Update("consumed", true).Error; err != nil {
-				return err
-			}
-			status = http.StatusTooManyRequests
-			resp = apiResponse{Code: 429, Message: "Too many incorrect attempts. Request a new code.", AttemptsRemaining: 0}
-			return nil
-		}
+		writeJSON(w, http.StatusUnauthorized, apiResponse{
+			Code:              401,
+			Message:           "That code is incorrect. Check the email and try again.",
+			AttemptsRemaining: remaining,
+		})
+		return
+	}
 
-		if !hashesEqual(record.CodeHash, hashSecret(code)) {
-			record.Attempts++
-			updates := map[string]interface{}{"attempts": record.Attempts}
-			remaining := maxVerifyAttempts - record.Attempts
-			if remaining <= 0 {
-				updates["consumed"] = true
-			}
-			if err := tx.Model(&record).Updates(updates).Error; err != nil {
-				return err
-			}
-			if remaining <= 0 {
-				status = http.StatusTooManyRequests
-				resp = apiResponse{Code: 429, Message: "Too many incorrect attempts. Request a new code.", AttemptsRemaining: 0}
-				return nil
-			}
-			status = http.StatusUnauthorized
-			resp = apiResponse{
-				Code:              401,
-				Message:           "Incorrect verification code. Please check and try again.",
-				AttemptsRemaining: remaining,
-			}
-			return nil
-		}
+	token, err := newToken()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "We couldn't continue the reset. Request a new code."})
+		return
+	}
+	now := time.Now()
+	err = db.Model(&record).Updates(map[string]interface{}{
+		"reset_token_hash": hashSecret(token),
+		"verified_at":      now,
+		"expires_at":       now.Add(resetTokenTTL),
+	}).Error
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "We couldn't continue the reset. Request a new code."})
+		return
+	}
 
-		token, err := newToken()
-		if err != nil {
-			return err
-		}
-		err = tx.Model(&record).Updates(map[string]interface{}{
-			"reset_token_hash": hashSecret(token),
-			"verified_at":      now,
-			"expires_at":       now.Add(resetTokenTTL),
-		}).Error
-		if err != nil {
-			return err
-		}
-
-		status = http.StatusOK
-		resp = apiResponse{
-			Code:             200,
-			Message:          "Code verified. Choose a new password.",
-			ResetToken:       token,
-			ExpiresInSeconds: int(resetTokenTTL.Seconds()),
-		}
-		return nil
+	writeJSON(w, http.StatusOK, apiResponse{
+		Code:             200,
+		Message:          "Code verified. Choose a new password.",
+		ResetToken:       token,
+		ExpiresInSeconds: int(resetTokenTTL.Seconds()),
 	})
-	if txErr != nil {
-		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "Unable to verify that code. Try again."})
-		return
-	}
-
-	writeJSON(w, status, resp)
 }
 
 func ResetPassword(w http.ResponseWriter, r *http.Request) {
@@ -308,12 +268,12 @@ func ResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := strings.TrimSpace(body.ResetToken)
-	if len(token) < 32 {
-		writeJSON(w, http.StatusUnauthorized, apiResponse{Code: 401, Message: "Verify your email code before choosing a new password."})
+	if token == "" {
+		writeJSON(w, http.StatusUnauthorized, apiResponse{Code: 401, Message: "Verify the email code before choosing a new password."})
 		return
 	}
 	if body.Password != body.ConfirmPassword {
-		writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "Passwords do not match."})
+		writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "Those passwords don't match."})
 		return
 	}
 	if msg := passwordProblem(body.Password); msg != "" {
@@ -323,31 +283,29 @@ func ResetPassword(w http.ResponseWriter, r *http.Request) {
 
 	db, err := database.DBConnection()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "Unable to update the password. Try again."})
+		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "We couldn't update the password. Try again."})
 		return
 	}
 	defer database.DBC(db)
 	if err := ensureSchema(db); err != nil {
-		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "Unable to update the password. Try again."})
+		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "We couldn't update the password. Try again."})
 		return
 	}
-
-	now := time.Now().UTC()
 
 	var record resetRecord
 	err = db.Where("reset_token_hash = ? AND consumed = ? AND verified_at IS NOT NULL", hashSecret(token), false).First(&record).Error
 	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, apiResponse{Code: 401, Message: "This reset session is no longer valid. Please start again."})
+		writeJSON(w, http.StatusUnauthorized, apiResponse{Code: 401, Message: "This reset session is no longer valid. Start again."})
 		return
 	}
-	if now.After(record.ExpiresAt.UTC()) {
+	if time.Now().After(record.ExpiresAt) {
 		db.Model(&record).Update("consumed", true)
-		writeJSON(w, http.StatusGone, apiResponse{Code: 410, Message: "This reset session has expired. Request a new code."})
+		writeJSON(w, http.StatusGone, apiResponse{Code: 410, Message: "This reset session expired. Request a new code."})
 		return
 	}
 
 	var user models.User
-	if err := db.Where("id = ? AND deleted_at IS NULL", record.UserID).First(&user).Error; err != nil {
+	if err := db.First(&user, record.UserID).Error; err != nil {
 		writeJSON(w, http.StatusNotFound, apiResponse{Code: 404, Message: genericNotFound})
 		return
 	}
@@ -356,20 +314,20 @@ func ResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.EqualFold(body.Password, user.Email) || strings.EqualFold(body.Password, user.Username) {
-		writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "Do not use your email or username as your password."})
+		writeJSON(w, http.StatusBadRequest, apiResponse{Code: 400, Message: "Don't use your email or username as the password."})
 		return
 	}
 
 	hashed, err := helpers.HashPassword(body.Password)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "Unable to update the password. Try again."})
+		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "We couldn't update the password. Try again."})
 		return
 	}
 
 	err = db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&models.User{}).Where("id = ?", user.ID).Updates(map[string]interface{}{
 			"password":              hashed,
-			"updated_at":            now,
+			"updated_at":            time.Now(),
 			"failed_login_attempts": 0,
 			"lock_status":           false,
 		}).Error; err != nil {
@@ -378,23 +336,11 @@ func ResetPassword(w http.ResponseWriter, r *http.Request) {
 		return tx.Model(&resetRecord{}).Where("user_id = ? AND consumed = ?", user.ID, false).Update("consumed", true).Error
 	})
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "Unable to update the password. Try again."})
+		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "We couldn't update the password. Try again."})
 		return
 	}
 
-	// Clear any existing login session cookie after password change
-	http.SetCookie(w, &http.Cookie{
-		Name:     "jwt_token",
-		Value:    "",
-		Path:     "/",
-		Expires:  time.Unix(0, 0),
-		MaxAge:   -1,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil,
-	})
-
-	writeJSON(w, http.StatusOK, apiResponse{Code: 200, Message: "Password updated. Sign in with your new password."})
+	writeJSON(w, http.StatusOK, apiResponse{Code: 200, Message: "Your password has been updated. Sign in with the new password."})
 }
 
 func ensureSchema(db *gorm.DB) error {
@@ -409,9 +355,7 @@ func ensureSchema(db *gorm.DB) error {
 		attempts INTEGER DEFAULT 0,
 		consumed BOOLEAN DEFAULT FALSE,
 		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-	);
-	CREATE INDEX IF NOT EXISTS idx_password_resets_email_consumed ON password_resets (email, consumed);
-	CREATE INDEX IF NOT EXISTS idx_password_resets_token_hash ON password_resets (reset_token_hash);`).Error
+	)`).Error
 }
 
 func decode(w http.ResponseWriter, r *http.Request, dest interface{}) error {
@@ -435,11 +379,8 @@ func writeJSON(w http.ResponseWriter, status int, payload apiResponse) {
 
 func normalizeEmail(raw string) (string, error) {
 	email := strings.ToLower(strings.TrimSpace(raw))
-	if email == "" || strings.ContainsAny(email, "\r\n ") {
-		return "", fmt.Errorf("invalid email")
-	}
 	addr, err := mail.ParseAddress(email)
-	if err != nil || !strings.Contains(addr.Address, "@") || addr.Address != email {
+	if err != nil || !strings.Contains(addr.Address, "@") {
 		return "", fmt.Errorf("invalid email")
 	}
 	return addr.Address, nil

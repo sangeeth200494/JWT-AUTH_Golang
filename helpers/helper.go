@@ -162,38 +162,48 @@ func ExtractClaimsFromToken(tokenString string) (jwt.MapClaims, error) {
 
 func GetUserByUserEmail(email string, password string, db *gorm.DB) (*models.User, error) {
 	var user models.User
-	normalized := strings.ToLower(strings.TrimSpace(email))
+	fmt.Println("aaaaaa")
 
-	StoredHashed, err := GetStoredPassword(db, normalized)
+	// parsing stored hashed password of a user by given username
+	StoredHashed, err := GetStoredPassword(db, email)
 	if err != nil {
 		return nil, fmt.Errorf("error getting stored hashed password from db: %s", err.Error())
 	}
+	fmt.Println("bbbbbb")
 
-	if err := ValidatePasswords(password, StoredHashed); err != nil {
-		return nil, fmt.Errorf("error in validating user: %s", err.Error())
+	// validating the password with user input password
+	errr := ValidatePasswords(password, StoredHashed)
+	if errr != nil {
+		return nil, fmt.Errorf("error in validating user: %s", errr.Error())
 	}
+	fmt.Println("cccccc")
 
-	row := db.Raw(
-		"SELECT id, username, email, password, created_at, updated_at, last_login, status, role FROM users WHERE LOWER(email) = ? AND deleted_at IS NULL",
-		normalized,
-	).Scan(&user)
+	//var db *gorm.DB
+	row := db.Raw("SELECT id, username, email, password FROM users WHERE email = ?", email).Scan(&user)
 	if row.Error != nil {
+		fmt.Println("error is error")
 		return nil, fmt.Errorf("error in retrieving user details: %s", row.Error)
 	}
-	if row.RowsAffected == 0 {
-		return nil, gorm.ErrRecordNotFound
+	fmt.Println("ddddddd")
+
+	// checking the any error is caused
+	if row.Error != nil {
+		return nil, fmt.Errorf("user not found: %s", row.Error)
 	}
-	return &user, nil
+	fmt.Println("eeeeeee")
+	return &user, nil // returning the user
 }
 
 func GetStoredPassword(db *gorm.DB, email string) (string, error) {
 	var user models.User
-	normalized := strings.ToLower(strings.TrimSpace(email))
-	result := db.Where("LOWER(email) = ? AND deleted_at IS NULL", normalized).First(&user)
+	fmt.Println("email is: ", email)
+	// retrieving user from database using given email
+	result := db.Where("email = ?", email).First(&user)
+	fmt.Println("result is :", result)
 	if result.Error != nil {
-		return "", result.Error
+		return "", result.Error // Return error if user not found
 	}
-	return user.Password, nil
+	return user.Password, nil // Return the stored hashed password
 }
 
 func HashPassword(password string) (string, error) {
