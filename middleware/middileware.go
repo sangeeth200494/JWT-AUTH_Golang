@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -138,10 +139,10 @@ func AuthMiddleware(next http.Handler) http.Handler {
 					}
 				}
 				if uid, ok := claims["user_id"].(float64); ok {
-					var validAfter *time.Time
+					var validAfter sql.NullTime
 					db.Table("users").Select("tokens_valid_after").Where("id = ?", uint64(uid)).Scan(&validAfter)
-					if validAfter != nil {
-						if iat, ok := claims["iat"].(float64); !ok || int64(iat) < validAfter.Unix() {
+					if validAfter.Valid {
+						if iat, ok := claims["iat"].(float64); !ok || int64(iat) < validAfter.Time.Unix() {
 							w.Header().Set("Content-Type", "application/json")
 							w.WriteHeader(http.StatusUnauthorized)
 							json.NewEncoder(w).Encode(&models.APIResponse{Code: 401, Message: "Unauthorized: Session ended, please sign in again"})
@@ -155,9 +156,6 @@ func AuthMiddleware(next http.Handler) http.Handler {
 		// Extract values safely
 		userID, _ := claims["user_id"].(float64)
 		username, _ := claims["username"].(string)
-		createdAt, _ := claims["created_at"].(string)
-		updatedAt, _ := claims["updated_at"].(string)
-		lastLogin, _ := claims["last_login"].(string)
 		status, _ := claims["status"].(string)
 		role, _ := claims["role"].(string)
 
@@ -167,15 +165,6 @@ func AuthMiddleware(next http.Handler) http.Handler {
 		ctx = context.WithValue(ctx, RoleKey, role)
 		ctx = context.WithValue(ctx, StatusKey, status)
 		ctx = context.WithValue(ctx, RawTokenKey, tokenString)
-
-		// Backward-compatible string keys
-		ctx = context.WithValue(ctx, ContextKey("user_id"), userID)
-		ctx = context.WithValue(ctx, ContextKey("username"), username)
-		ctx = context.WithValue(ctx, ContextKey("created_at"), createdAt)
-		ctx = context.WithValue(ctx, ContextKey("updated_at"), updatedAt)
-		ctx = context.WithValue(ctx, ContextKey("last_login"), lastLogin)
-		ctx = context.WithValue(ctx, ContextKey("status"), status)
-		ctx = context.WithValue(ctx, ContextKey("role"), role)
 
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
