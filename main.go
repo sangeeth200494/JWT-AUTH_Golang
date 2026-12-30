@@ -14,7 +14,6 @@ import (
 	"github.com/sangeeth200494/JWT-AUTH_Golang/login"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/metrics"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/middleware"
-	"github.com/sangeeth200494/JWT-AUTH_Golang/models"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/passwordreset"
 	userhandlers "github.com/sangeeth200494/JWT-AUTH_Golang/user-handlers"
 )
@@ -37,7 +36,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 		if origin != "" && allowed[origin] {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 		}
@@ -60,7 +59,7 @@ func demoTokenHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	now := time.Now()
-	token, err := helpers.CreateToken(1, "demo_user", now, now, now, models.StatusActive, models.RoleUser)
+	token, err := helpers.CreateToken(1, "demo_user", now, now, now, "active", "admin")
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(map[string]interface{}{
@@ -91,8 +90,8 @@ func demoTokenHandler(w http.ResponseWriter, r *http.Request) {
 		"user": map[string]interface{}{
 			"id":       1,
 			"username": "demo_user",
-			"role":     models.RoleUser,
-			"status":   models.StatusActive,
+			"role":     "admin",
+			"status":   "active",
 		},
 	})
 }
@@ -107,12 +106,14 @@ func main() {
 	// Prometheus metrics endpoint (scraped by Prometheus inside Docker)
 	router.Handle("/metrics", metrics.Handler()).Methods("GET")
 
+	// Apply CORS middleware globally
+	router.Use(corsMiddleware)
+
 	// Public API Endpoints
 	router.HandleFunc("/Home", login.Home).Methods("GET")
 	router.HandleFunc("/login", login.LoginHandler).Methods("POST")
 	router.HandleFunc("/logout", login.LogoutHandler).Methods("POST", "GET")
 	router.HandleFunc("/api/v1/auth/logout", login.LogoutHandler).Methods("POST", "GET")
-	router.HandleFunc("/api/v1/auth/bootstrap-status", userhandlers.BootstrapStatus).Methods("GET")
 	router.HandleFunc("/users", userhandlers.RegisterUser).Methods("POST")
 	router.HandleFunc("/forgot-password", passwordreset.RequestCode).Methods("POST")
 	router.HandleFunc("/forgot-password/verify", passwordreset.VerifyCode).Methods("POST")
@@ -126,18 +127,6 @@ func main() {
 	privateRouter.HandleFunc("/protected", login.ProtectedHandler).Methods("GET")
 	privateRouter.HandleFunc("/api/v1/auth/session", login.SessionHandler).Methods("GET")
 	privateRouter.HandleFunc("/auth/session", login.SessionHandler).Methods("GET")
-
-	// Super Admin Only Routes
-	superAdminRouter := privateRouter.PathPrefix("/").Subrouter()
-	superAdminRouter.Use(middleware.RequireSuperAdmin)
-	superAdminRouter.HandleFunc("/users", userhandlers.ListUsers).Methods("GET")
-	superAdminRouter.HandleFunc("/admin/users", userhandlers.ListUsers).Methods("GET")
-	superAdminRouter.HandleFunc("/admin/users", userhandlers.CreateUserByAdmin).Methods("POST")
-	superAdminRouter.HandleFunc("/admin/users/{id:[0-9]+}", userhandlers.RetrieveUserByID).Methods("GET")
-	superAdminRouter.HandleFunc("/admin/users/{id:[0-9]+}", userhandlers.UpdateUser).Methods("PUT", "PATCH")
-	superAdminRouter.HandleFunc("/admin/users/{id:[0-9]+}/status", userhandlers.UpdateUserStatus).Methods("PUT", "PATCH")
-	superAdminRouter.HandleFunc("/admin/users/{id:[0-9]+}/role", userhandlers.UpdateUserRole).Methods("PUT", "PATCH")
-	superAdminRouter.HandleFunc("/admin/users/{id:[0-9]+}", userhandlers.DeleteUser).Methods("DELETE")
 
 	// Static UI Server with no-cache headers during active development
 	staticFileServer := http.FileServer(http.Dir("./static"))
@@ -164,8 +153,17 @@ func main() {
 	router.HandleFunc("/register", serveApp).Methods("GET")
 	router.HandleFunc("/forgot", serveApp).Methods("GET")
 
+	server := &http.Server{
+		Addr:              ":4000",
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
 	log.Println(":Listening on :4000")
-	err := http.ListenAndServe(":4000", corsMiddleware(router))
+	err := server.ListenAndServe()
 	if err != nil {
 		fmt.Println("Could not start the server", err)
 	}

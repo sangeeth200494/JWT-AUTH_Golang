@@ -112,6 +112,25 @@ func RequestCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Serialize reset requests per user: without this, parallel requests
+	// all pass the cooldown/count checks and send many codes at once.
+	sqlDB, err := db.DB()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "Unable to start a password reset right now. Try again shortly."})
+		return
+	}
+	lockConn, err := sqlDB.Conn(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "Unable to start a password reset right now. Try again shortly."})
+		return
+	}
+	defer lockConn.Close()
+	if _, err := lockConn.ExecContext(r.Context(), "SELECT pg_advisory_lock($1)", int64(user.ID)); err != nil {
+		writeJSON(w, http.StatusInternalServerError, apiResponse{Code: 500, Message: "Unable to start a password reset right now. Try again shortly."})
+		return
+	}
+	defer lockConn.ExecContext(r.Context(), "SELECT pg_advisory_unlock($1)", int64(user.ID))
+
 	now := time.Now().UTC()
 
 	var latest resetRecord
