@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -15,13 +17,28 @@ import (
 	userhandlers "github.com/sangeeth200494/JWT-AUTH_Golang/user-handlers"
 )
 
-// corsMiddleware adds CORS headers to allow cross-origin requests
+// corsMiddleware allows only allowlisted origins (ALLOWED_ORIGINS, comma-separated).
+// Never reflect an arbitrary Origin together with credentials: any website could
+// then call the API with the logged-in user's cookie.
 func corsMiddleware(next http.Handler) http.Handler {
+	allowed := map[string]bool{
+		"http://localhost:4000": true,
+		"http://127.0.0.1:4000": true,
+	}
+	for _, o := range strings.Split(os.Getenv("ALLOWED_ORIGINS"), ",") {
+		if o = strings.TrimSpace(o); o != "" {
+			allowed[o] = true
+		}
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Cookie")
-		w.Header().Set("Access-Control-Allow-Credentials", "true")
+		origin := r.Header.Get("Origin")
+		if origin != "" && allowed[origin] {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+		}
 
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusOK)
@@ -34,6 +51,11 @@ func corsMiddleware(next http.Handler) http.Handler {
 
 // demoTokenHandler provides a convenience endpoint to test JWT authentication even when PostgreSQL is offline
 func demoTokenHandler(w http.ResponseWriter, r *http.Request) {
+	// Demo admin tokens must never be available in production.
+	if os.Getenv("ENABLE_DEMO_TOKEN") != "true" {
+		http.NotFound(w, r)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	now := time.Now()
 	token, err := helpers.CreateToken(1, "demo_user", now, now, now, "active", "admin")
@@ -74,6 +96,9 @@ func demoTokenHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func main() {
+	if _, err := helpers.JWTSecret(); err != nil {
+		log.Fatalf("refusing to start: %v", err)
+	}
 	router := mux.NewRouter()
 
 	// Apply CORS middleware globally
@@ -88,40 +113,40 @@ func main() {
 	router.HandleFunc("/forgot-password", passwordreset.RequestCode).Methods("POST")
 	router.HandleFunc("/forgot-password/verify", passwordreset.VerifyCode).Methods("POST")
 	router.HandleFunc("/forgot-password/reset", passwordreset.ResetPassword).Methods("POST")
-	router.HandleFunc("/users/{id:[0-9]+}", userhandlers.RetrieveUserByID).Methods("GET")
 	router.HandleFunc("/demo-token", demoTokenHandler).Methods("GET", "POST")
 
 	// Protected API Routes (Protected by AuthMiddleware)
 	privateRouter := router.PathPrefix("/").Subrouter()
 	privateRouter.Use(middleware.AuthMiddleware)
+	privateRouter.HandleFunc("/users/{id:[0-9]+}", userhandlers.RetrieveUserByID).Methods("GET")
 	privateRouter.HandleFunc("/protected", login.ProtectedHandler).Methods("GET")
 	privateRouter.HandleFunc("/api/v1/auth/session", login.SessionHandler).Methods("GET")
 	privateRouter.HandleFunc("/auth/session", login.SessionHandler).Methods("GET")
 
-	// Static UI Server
+	// Static UI Server with no-cache headers during active development
 	staticFileServer := http.FileServer(http.Dir("./static"))
-	router.PathPrefix("/static/").Handler(http.StripPrefix("/static/", staticFileServer))
+	noCache := func(h http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+			w.Header().Set("Pragma", "no-cache")
+			w.Header().Set("Expires", "0")
+			h.ServeHTTP(w, r)
+		})
+	}
+	router.PathPrefix("/static/").Handler(http.StripPrefix("/static/", noCache(staticFileServer)))
 
 	// Direct UI Page Routes for Browser
-	router.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	serveApp := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+		w.Header().Set("Pragma", "no-cache")
+		w.Header().Set("Expires", "0")
 		http.ServeFile(w, r, "./static/index.html")
-	}).Methods("GET")
-
-	router.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, "./static/login.html")
-	}).Methods("GET")
-
-	router.HandleFunc("/dashboard", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, "./static/dashboard.html")
-	}).Methods("GET")
-
-	router.HandleFunc("/register", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, "./static/register.html")
-	}).Methods("GET")
-
-	router.HandleFunc("/forgot", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, "./static/index.html")
-	}).Methods("GET")
+	}
+	router.HandleFunc("/", serveApp).Methods("GET")
+	router.HandleFunc("/login", serveApp).Methods("GET")
+	router.HandleFunc("/dashboard", serveApp).Methods("GET")
+	router.HandleFunc("/register", serveApp).Methods("GET")
+	router.HandleFunc("/forgot", serveApp).Methods("GET")
 
 	log.Println(":Listening on :4000")
 	err := http.ListenAndServe("localhost:4000", router)

@@ -132,3 +132,23 @@ ALTER TABLE ONLY public.users
 
 \unrestrict WMyAe1f1arYJLdopy3YIDhabyxw5tyOVSEH5qA4o4rgCcbu7C5IHNkvzmavRVSl
 
+
+--
+-- Name: password_resets; Type: TABLE; Schema: public; Owner: postgres
+--
+
+CREATE TABLE IF NOT EXISTS public.password_resets (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    email VARCHAR(255) NOT NULL,
+    code_hash TEXT NOT NULL,
+    reset_token_hash TEXT,
+    expires_at TIMESTAMP NOT NULL,
+    verified_at TIMESTAMP NULL,
+    attempts INTEGER DEFAULT 0,
+    consumed BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_password_resets_email_consumed ON public.password_resets (email, consumed);
+CREATE INDEX IF NOT EXISTS idx_password_resets_token_hash ON public.password_resets (reset_token_hash);

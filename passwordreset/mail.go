@@ -1,26 +1,33 @@
 package passwordreset
 
 import (
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/hex"
 	"fmt"
+	"html"
 	"log"
 	"net"
 	"net/smtp"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // sendResetCode delivers the one-time code.
 // MAIL_MODE=log prints the code on the server console so a local app can be tested
 // before SMTP is configured. MAIL_MODE=smtp sends a real email.
 func sendResetCode(to, username, code string) (string, error) {
+	if containsCRLF(to) || containsCRLF(username) {
+		return "", fmt.Errorf("invalid characters in recipient fields")
+	}
+
 	mode := strings.ToLower(strings.TrimSpace(os.Getenv("MAIL_MODE")))
 	if mode == "" || mode == "log" || mode == "console" {
 		log.Printf("[password-reset] verification code for %s: %s", to, code)
 		return "console", nil
 	}
-	fmt.Println("mail mode is ok")
 
 	host := strings.TrimSpace(os.Getenv("SMTP_HOST"))
 	port := strings.TrimSpace(os.Getenv("SMTP_PORT"))
@@ -31,26 +38,59 @@ func sendResetCode(to, username, code string) (string, error) {
 		from = user
 	}
 	if host == "" || port == "" || from == "" {
-		return "", fmt.Errorf("smtp is not configured")
+		return "", fmt.Errorf("smtp is not configured (SMTP_HOST, SMTP_PORT, SMTP_FROM)")
+	}
+	if containsCRLF(from) {
+		return "", fmt.Errorf("invalid SMTP_FROM header value")
 	}
 	if _, err := strconv.Atoi(port); err != nil {
 		return "", fmt.Errorf("invalid smtp port")
 	}
 
-	name := username
-	if strings.TrimSpace(name) == "" {
+	name := strings.TrimSpace(username)
+	if name == "" {
 		name = "there"
 	}
 	subject := "Your password reset code"
-	body := fmt.Sprintf("Hi %s,\r\n\r\nYour password reset code is %s.\r\n\r\nIt expires in 10 minutes. If you didn't ask to reset your password, you can ignore this email.\r\n", name, code)
+	boundary := randomBoundary()
+
+	plainBody := fmt.Sprintf(
+		"Hi %s,\r\n\r\nYour password reset verification code is: %s\r\n\r\nThis code expires in 10 minutes. If you didn't request a password reset, you can safely ignore this email.\r\n",
+		name, code,
+	)
+
+	htmlBody := fmt.Sprintf(
+		`<!DOCTYPE html><html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f4f4f5;padding:32px 16px;color:#18181b;">`+
+			`<div style="max-width:440px;margin:0 auto;background:#ffffff;border:1px solid #e4e4e7;border-radius:10px;padding:32px;">`+
+			`<h2 style="margin:0 0 12px;font-size:18px;font-weight:600;color:#09090b;">Password reset code</h2>`+
+			`<p style="margin:0 0 20px;font-size:14px;line-height:1.5;color:#52525b;">Hi %s, use the verification code below to reset your password. It expires in 10 minutes.</p>`+
+			`<div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:28px;font-weight:700;letter-spacing:6px;text-align:center;background:#fafafa;border:1px solid #e4e4e7;border-radius:8px;padding:16px;margin:0 0 20px;color:#09090b;">%s</div>`+
+			`<p style="margin:0;font-size:12px;line-height:1.5;color:#71717a;">If you didn't request this, you can safely ignore this email.</p>`+
+			`</div></body></html>`,
+		html.EscapeString(name),
+		html.EscapeString(code),
+	)
+
 	msg := strings.Join([]string{
 		"From: " + from,
 		"To: " + to,
 		"Subject: " + subject,
+		"Date: " + time.Now().UTC().Format(time.RFC1123Z),
 		"MIME-Version: 1.0",
-		"Content-Type: text/plain; charset=UTF-8",
+		fmt.Sprintf("Content-Type: multipart/alternative; boundary=%q", boundary),
 		"",
-		body,
+		"--" + boundary,
+		"Content-Type: text/plain; charset=UTF-8",
+		"Content-Transfer-Encoding: 8bit",
+		"",
+		plainBody,
+		"--" + boundary,
+		"Content-Type: text/html; charset=UTF-8",
+		"Content-Transfer-Encoding: 8bit",
+		"",
+		htmlBody,
+		"--" + boundary + "--",
+		"",
 	}, "\r\n")
 
 	addr := net.JoinHostPort(host, port)
@@ -59,7 +99,7 @@ func sendResetCode(to, username, code string) (string, error) {
 	var client *smtp.Client
 	var err error
 	if port == "465" {
-		conn, dialErr := tls.Dial("tcp", addr, &tls.Config{ServerName: host})
+		conn, dialErr := tls.Dial("tcp", addr, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
 		if dialErr != nil {
 			return "", dialErr
 		}
@@ -74,7 +114,7 @@ func sendResetCode(to, username, code string) (string, error) {
 
 	if port != "465" {
 		if ok, _ := client.Extension("STARTTLS"); ok {
-			if err := client.StartTLS(&tls.Config{ServerName: host}); err != nil {
+			if err := client.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
 				return "", err
 			}
 		}
@@ -101,4 +141,16 @@ func sendResetCode(to, username, code string) (string, error) {
 		return "", err
 	}
 	return "email", client.Quit()
+}
+
+func containsCRLF(s string) bool {
+	return strings.ContainsAny(s, "\r\n")
+}
+
+func randomBoundary() string {
+	b := make([]byte, 12)
+	if _, err := rand.Read(b); err != nil {
+		return "jwt-auth-reset-boundary"
+	}
+	return "boundary-" + hex.EncodeToString(b)
 }

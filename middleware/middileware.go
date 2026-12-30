@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/joho/godotenv"
+	"github.com/sangeeth200494/JWT-AUTH_Golang/database"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/models"
 )
 
@@ -63,6 +65,12 @@ func AuthMiddleware(next http.Handler) http.Handler {
 
 		// Parse and validate the JWT token using jwt/v5
 		secret := []byte(os.Getenv("JWT_SECRET"))
+		if len(secret) < 32 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(&models.APIResponse{Code: 500, Message: "server misconfigured"})
+			return
+		}
 		token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
 			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 				return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
@@ -92,8 +100,15 @@ func AuthMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		// Check expiration
-		if exp, ok := claims["exp"].(float64); ok {
+		// Expiration is required: a token without exp must not live forever.
+		exp, hasExp := claims["exp"].(float64)
+		if !hasExp {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			json.NewEncoder(w).Encode(&models.APIResponse{Code: 401, Message: "Unauthorized: Token has no expiry"})
+			return
+		}
+		{
 			if int64(exp) < time.Now().Unix() {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusUnauthorized)
@@ -106,12 +121,41 @@ func AuthMiddleware(next http.Handler) http.Handler {
 			}
 		}
 
+		// Revocation check: logged-out tokens and tokens issued before a
+		// password reset must stop working immediately, not at expiry.
+		usernameClaim, _ := claims["username"].(string)
+		isDemo := os.Getenv("ENABLE_DEMO_TOKEN") == "true" && usernameClaim == "demo_user"
+		if !isDemo {
+			if db, err := database.DBConnection(); err == nil {
+				jti, _ := claims["jti"].(string)
+				if jti != "" {
+					var count int64
+					db.Table("revoked_tokens").Where("jti = ?", jti).Count(&count)
+					if count > 0 {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusUnauthorized)
+						json.NewEncoder(w).Encode(&models.APIResponse{Code: 401, Message: "Unauthorized: Token has been revoked"})
+						return
+					}
+				}
+				if uid, ok := claims["user_id"].(float64); ok {
+					var validAfter sql.NullTime
+					db.Table("users").Select("tokens_valid_after").Where("id = ?", uint64(uid)).Scan(&validAfter)
+					if validAfter.Valid {
+						if iat, ok := claims["iat"].(float64); !ok || int64(iat) < validAfter.Time.Unix() {
+							w.Header().Set("Content-Type", "application/json")
+							w.WriteHeader(http.StatusUnauthorized)
+							json.NewEncoder(w).Encode(&models.APIResponse{Code: 401, Message: "Unauthorized: Session ended, please sign in again"})
+							return
+						}
+					}
+				}
+			}
+		}
+
 		// Extract values safely
 		userID, _ := claims["user_id"].(float64)
 		username, _ := claims["username"].(string)
-		createdAt, _ := claims["created_at"].(string)
-		updatedAt, _ := claims["updated_at"].(string)
-		lastLogin, _ := claims["last_login"].(string)
 		status, _ := claims["status"].(string)
 		role, _ := claims["role"].(string)
 
@@ -121,15 +165,6 @@ func AuthMiddleware(next http.Handler) http.Handler {
 		ctx = context.WithValue(ctx, RoleKey, role)
 		ctx = context.WithValue(ctx, StatusKey, status)
 		ctx = context.WithValue(ctx, RawTokenKey, tokenString)
-
-		// Backward-compatible string keys
-		ctx = context.WithValue(ctx, ContextKey("user_id"), userID)
-		ctx = context.WithValue(ctx, ContextKey("username"), username)
-		ctx = context.WithValue(ctx, ContextKey("created_at"), createdAt)
-		ctx = context.WithValue(ctx, ContextKey("updated_at"), updatedAt)
-		ctx = context.WithValue(ctx, ContextKey("last_login"), lastLogin)
-		ctx = context.WithValue(ctx, ContextKey("status"), status)
-		ctx = context.WithValue(ctx, ContextKey("role"), role)
 
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

@@ -1,6 +1,8 @@
 package helpers
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -22,7 +24,21 @@ func init() {
 // var secretKey = []byte("secret-key")
 // var secretKey = []byte(os.Getenv("JWT_SECRET"))
 
+// JWTSecret returns the signing secret, or an error if it is missing/too short.
+// Never sign or verify with an empty or weak secret: anyone could forge tokens.
+func JWTSecret() ([]byte, error) {
+	secret := os.Getenv("JWT_SECRET")
+	if len(secret) < 32 {
+		return nil, fmt.Errorf("JWT_SECRET is missing or shorter than 32 characters")
+	}
+	return []byte(secret), nil
+}
+
 func CreateToken(userID uint64, username string, createdAt time.Time, updatedAt time.Time, lastLogin time.Time, status string, role string) (string, error) {
+	secret, err := JWTSecret()
+	if err != nil {
+		return "", err
+	}
 	// adding claims into generating token
 	claims := jwt.MapClaims{}
 	claims["user_id"] = userID
@@ -32,11 +48,17 @@ func CreateToken(userID uint64, username string, createdAt time.Time, updatedAt 
 	claims["last_login"] = lastLogin
 	claims["status"] = status
 	claims["role"] = role
-	claims["exp"] = time.Now().Add(time.Hour * 24).Unix()
+	now := time.Now()
+	claims["iat"] = now.Unix()
+	claims["exp"] = now.Add(time.Hour * 24).Unix()
+	jti := make([]byte, 16)
+	if _, err := rand.Read(jti); err == nil {
+		claims["jti"] = hex.EncodeToString(jti)
+	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS512, claims)
 
 	// creates and returns a complete, signed JWT
-	tokenString, err := token.SignedString([]byte(os.Getenv("JWT_SECRET")))
+	tokenString, err := token.SignedString(secret)
 	if err != nil {
 		return "", err
 	}
@@ -162,48 +184,38 @@ func ExtractClaimsFromToken(tokenString string) (jwt.MapClaims, error) {
 
 func GetUserByUserEmail(email string, password string, db *gorm.DB) (*models.User, error) {
 	var user models.User
-	fmt.Println("aaaaaa")
+	normalized := strings.ToLower(strings.TrimSpace(email))
 
-	// parsing stored hashed password of a user by given username
-	StoredHashed, err := GetStoredPassword(db, email)
+	StoredHashed, err := GetStoredPassword(db, normalized)
 	if err != nil {
 		return nil, fmt.Errorf("error getting stored hashed password from db: %s", err.Error())
 	}
-	fmt.Println("bbbbbb")
 
-	// validating the password with user input password
-	errr := ValidatePasswords(password, StoredHashed)
-	if errr != nil {
-		return nil, fmt.Errorf("error in validating user: %s", errr.Error())
+	if err := ValidatePasswords(password, StoredHashed); err != nil {
+		return nil, fmt.Errorf("error in validating user: %s", err.Error())
 	}
-	fmt.Println("cccccc")
 
-	//var db *gorm.DB
-	row := db.Raw("SELECT id, username, email, password FROM users WHERE email = ?", email).Scan(&user)
+	row := db.Raw(
+		"SELECT id, username, email, password, created_at, updated_at, last_login, status, role FROM users WHERE LOWER(email) = ? AND deleted_at IS NULL",
+		normalized,
+	).Scan(&user)
 	if row.Error != nil {
-		fmt.Println("error is error")
 		return nil, fmt.Errorf("error in retrieving user details: %s", row.Error)
 	}
-	fmt.Println("ddddddd")
-
-	// checking the any error is caused
-	if row.Error != nil {
-		return nil, fmt.Errorf("user not found: %s", row.Error)
+	if row.RowsAffected == 0 {
+		return nil, gorm.ErrRecordNotFound
 	}
-	fmt.Println("eeeeeee")
-	return &user, nil // returning the user
+	return &user, nil
 }
 
 func GetStoredPassword(db *gorm.DB, email string) (string, error) {
 	var user models.User
-	fmt.Println("email is: ", email)
-	// retrieving user from database using given email
-	result := db.Where("email = ?", email).First(&user)
-	fmt.Println("result is :", result)
+	normalized := strings.ToLower(strings.TrimSpace(email))
+	result := db.Where("LOWER(email) = ? AND deleted_at IS NULL", normalized).First(&user)
 	if result.Error != nil {
-		return "", result.Error // Return error if user not found
+		return "", result.Error
 	}
-	return user.Password, nil // Return the stored hashed password
+	return user.Password, nil
 }
 
 func HashPassword(password string) (string, error) {
