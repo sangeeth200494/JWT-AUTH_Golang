@@ -5,22 +5,41 @@ import (
 	"net/http"
 	"net/mail"
 	"strings"
-	"unicode"
 
 	"github.com/joho/godotenv"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/database"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/helpers"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/models"
+	"gorm.io/gorm"
 )
 
+// bootstrapLockID serializes first-user bootstrap and super-admin protection checks.
+const bootstrapLockID int64 = 738291045
+
 // registerRequest is a whitelist DTO. Decoding directly into models.User would
-// let a caller set role/status/id (mass assignment) and register as admin.
+// let a caller set role/status/id (mass assignment) and register as super admin.
 type registerRequest struct {
 	Username    string `json:"username"`
 	Email       string `json:"email"`
 	Password    string `json:"password"`
 	FullName    string `json:"full_name"`
 	PhoneNumber string `json:"phone_number"`
+}
+
+func validateEmailAddress(email string) bool {
+	addr, err := mail.ParseAddress(email)
+	return err == nil && addr.Address == email && strings.Contains(addr.Address, "@")
+}
+
+func mapUniqueConstraintError(err error, username, email string) (int, string) {
+	rawErr := err.Error()
+	if strings.Contains(rawErr, "users_username_key") {
+		return http.StatusConflict, "Username '" + username + "' is already taken. Please choose another."
+	}
+	if strings.Contains(rawErr, "users_email_key") {
+		return http.StatusConflict, "Email '" + email + "' is already registered. Sign in or reset your password."
+	}
+	return http.StatusBadRequest, "Unable to save user with the provided details."
 }
 
 func RegisterUser(w http.ResponseWriter, r *http.Request) {
@@ -31,8 +50,7 @@ func RegisterUser(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<14)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	err := dec.Decode(&req)
-	if err != nil {
+	if err := dec.Decode(&req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(&models.APIResponse{Code: 400, Message: "invalid request body", Details: "Please provide valid JSON data."})
 		return
@@ -49,29 +67,15 @@ func RegisterUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if addr, err := mail.ParseAddress(req.Email); err != nil || addr.Address != req.Email {
+	if !validateEmailAddress(req.Email) {
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(&models.APIResponse{Code: 400, Message: "validation failed", Details: "Enter a valid email address."})
 		return
 	}
 
-	if len(req.Password) < 8 || len(req.Password) > 72 {
+	if err := helpers.ValidatePasswordStrength(req.Password); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(&models.APIResponse{Code: 400, Message: "validation failed", Details: "Password must be between 8 and 72 characters."})
-		return
-	}
-	var hasLetter, hasNumber bool
-	for _, ch := range req.Password {
-		if unicode.IsLetter(ch) {
-			hasLetter = true
-		}
-		if unicode.IsNumber(ch) {
-			hasNumber = true
-		}
-	}
-	if !hasLetter || !hasNumber {
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(&models.APIResponse{Code: 400, Message: "validation failed", Details: "Password must include at least one letter and one number."})
+		json.NewEncoder(w).Encode(&models.APIResponse{Code: 400, Message: "validation failed", Details: err.Error()})
 		return
 	}
 
@@ -89,34 +93,51 @@ func RegisterUser(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(&models.APIResponse{Code: 500, Message: "error hashing password", Details: "Unable to process registration."})
 		return
 	}
-	// Role/status are set by the server, never by the caller.
+
+	// Role/status are strictly controlled by the server:
+	// The very first account in an empty system becomes super_admin;
+	// every subsequent public signup is always created as a regular user.
 	user := models.User{
 		Username:    req.Username,
 		Email:       req.Email,
 		Password:    hashedPassword,
 		FullName:    req.FullName,
 		PhoneNumber: req.PhoneNumber,
-		Status:      "active",
-		Role:        "user",
+		Status:      models.StatusActive,
+		Role:        models.RoleUser,
 	}
 
-	result := db.Create(&user)
-	if result.Error != nil {
-		rawErr := result.Error.Error()
-		status := http.StatusBadRequest
-		friendlyMsg := "Unable to register user with the provided details."
-		if strings.Contains(rawErr, "users_username_key") {
-			status = http.StatusConflict
-			friendlyMsg = "Username '" + req.Username + "' is already taken. Please choose another."
-		} else if strings.Contains(rawErr, "users_email_key") {
-			status = http.StatusConflict
-			friendlyMsg = "Email '" + req.Email + "' is already registered. Sign in or reset your password."
+	err = db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", bootstrapLockID).Error; err != nil {
+			return err
 		}
+		var count int64
+		if err := tx.Model(&models.User{}).Where("deleted_at IS NULL").Count(&count).Error; err != nil {
+			return err
+		}
+		if count == 0 {
+			user.Role = models.RoleSuperAdmin
+		}
+		return tx.Create(&user).Error
+	})
+	if err != nil {
+		status, friendlyMsg := mapUniqueConstraintError(err, req.Username, req.Email)
 		w.WriteHeader(status)
 		json.NewEncoder(w).Encode(&models.APIResponse{Code: status, Message: "registering user failed", Details: friendlyMsg})
 		return
 	}
 
+	msg := "user registered successfully"
+	if user.Role == models.RoleSuperAdmin {
+		msg = "super admin account created successfully"
+	}
+
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(&models.APIResponse{Code: 201, Message: "user registered successfully", Details: user.ID})
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"code":    201,
+		"message": msg,
+		"details": user.ID,
+		"role":    user.Role,
+		"data":    models.ToPublicUser(user),
+	})
 }

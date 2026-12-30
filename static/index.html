@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=3">
+  <link rel="stylesheet" href="/static/style.css?v=4">
 </head>
 <body>
 
@@ -106,7 +106,16 @@
               </svg>
             </div>
             <h1 id="register-heading">Create your account</h1>
-            <p>Set up your profile to authenticate with JWT sessions.</p>
+            <p id="register-subtitle">Set up your profile to authenticate with JWT sessions.</p>
+          </div>
+
+          <div id="register-bootstrap-banner" class="alert alert-info hidden" role="status" aria-live="polite">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="alert-icon" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="16" x2="12" y2="12"></line>
+              <line x1="12" y1="8" x2="12.01" y2="8"></line>
+            </svg>
+            <span>No Super Admin exists yet. The first account you create will automatically be assigned the <strong>Super Admin</strong> role.</span>
           </div>
 
           <div id="register-alert" class="hidden" role="alert" aria-live="polite"></div>
@@ -462,6 +471,99 @@
         </section>
       </div>
 
+      <!-- Super Admin User Management Panel -->
+      <section id="admin-users-panel" class="panel admin-panel hidden" aria-labelledby="admin-users-heading">
+        <div class="panel-header admin-panel-header">
+          <div class="panel-heading">
+            <span class="panel-icon blue" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                <circle cx="9" cy="7" r="4"></circle>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+              </svg>
+            </span>
+            <div>
+              <h2 id="admin-users-heading">User management</h2>
+              <p class="panel-subtitle">Super Admin only &middot; Create accounts, assign roles, update profiles, toggle active/deactive status, or delete users.</p>
+            </div>
+          </div>
+          <div class="admin-header-actions">
+            <button type="button" class="btn-outline-sm" id="btn-admin-refresh" onclick="loadAdminUsers()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+              </svg>
+              Refresh
+            </button>
+            <button type="button" class="btn-primary-sm" id="btn-admin-add-user" onclick="openCreateUserModal()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+              Add user
+            </button>
+          </div>
+        </div>
+
+        <div class="admin-stats" id="admin-stats" aria-label="User counts">
+          <div class="stat-card"><span class="stat-label">Total</span><strong class="stat-value" id="stat-total">0</strong></div>
+          <div class="stat-card"><span class="stat-label">Active</span><strong class="stat-value ok" id="stat-active">0</strong></div>
+          <div class="stat-card"><span class="stat-label">Deactive</span><strong class="stat-value err" id="stat-deactive">0</strong></div>
+          <div class="stat-card"><span class="stat-label">Super Admins</span><strong class="stat-value accent" id="stat-super-admins">0</strong></div>
+          <div class="stat-card"><span class="stat-label">Managers</span><strong class="stat-value" id="stat-managers">0</strong></div>
+          <div class="stat-card"><span class="stat-label">Users</span><strong class="stat-value" id="stat-users">0</strong></div>
+        </div>
+
+        <div class="admin-toolbar">
+          <div class="search-field">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="search" id="admin-search" class="toolbar-input" placeholder="Search by name, username, or email..." oninput="scheduleAdminFilter()">
+          </div>
+          <div class="filter-group">
+            <select id="admin-filter-role" class="toolbar-select" aria-label="Filter by role" onchange="loadAdminUsers()">
+              <option value="">All roles</option>
+              <option value="super_admin">Super Admin</option>
+              <option value="manager">Manager</option>
+              <option value="user">User</option>
+            </select>
+            <select id="admin-filter-status" class="toolbar-select" aria-label="Filter by status" onchange="loadAdminUsers()">
+              <option value="">All statuses</option>
+              <option value="active">Active</option>
+              <option value="deactive">Deactive</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="admin-alert-wrap">
+          <div id="admin-alert" class="hidden" role="alert" aria-live="polite"></div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="users-table" aria-label="Managed users">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>User</th>
+                <th>Contact</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Last login</th>
+                <th class="col-actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="admin-users-tbody">
+              <tr>
+                <td colspan="7" class="table-empty">Loading users...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <!-- Full-Width API Verification Card -->
       <section class="panel verify-panel">
         <div class="panel-header">
@@ -486,6 +588,121 @@
     </footer>
   </div>
 
+  <!-- Create / Edit User Modal (Super Admin) -->
+  <div id="user-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="user-modal-title" onclick="handleModalBackdropClick(event, 'user-modal')">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="user-modal-title">Add new user</h2>
+          <p id="user-modal-subtitle">Assign a role and initial account status.</p>
+        </div>
+        <button type="button" class="modal-close" aria-label="Close modal" onclick="closeUserModal()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div id="user-modal-alert" class="hidden" role="alert" aria-live="polite"></div>
+
+      <form id="form-admin-user" onsubmit="handleAdminUserSubmit(event)" novalidate>
+        <input type="hidden" id="modal-user-id" value="">
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="modal-fullname">Full name</label>
+            <input type="text" id="modal-fullname" class="form-control" placeholder="Jordan Lee">
+          </div>
+          <div class="form-group">
+            <label for="modal-phone">Phone <span class="opt-label">(optional)</span></label>
+            <input type="tel" id="modal-phone" class="form-control" placeholder="+1 555 010 2030">
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="modal-username">Username <span class="req-mark">*</span></label>
+            <input type="text" id="modal-username" class="form-control" placeholder="jordan_lee" required>
+          </div>
+          <div class="form-group">
+            <label for="modal-email">Email address <span class="req-mark">*</span></label>
+            <input type="email" id="modal-email" class="form-control" placeholder="jordan@company.com" required>
+          </div>
+        </div>
+
+        <div class="form-group" id="modal-password-group">
+          <label for="modal-password">Password <span class="req-mark">*</span></label>
+          <div class="password-field">
+            <input type="password" id="modal-password" class="form-control" placeholder="Min 8 chars with letter and number" autocomplete="new-password">
+            <button type="button" class="icon-toggle" aria-label="Show password" onclick="togglePassword('modal-password', this)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+            </button>
+          </div>
+          <ul class="req-pills" aria-label="Password requirements">
+            <li id="modal-req-length">8–72 chars</li>
+            <li id="modal-req-letter">1 letter</li>
+            <li id="modal-req-number">1 number</li>
+          </ul>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="modal-role">Role <span class="req-mark">*</span></label>
+            <select id="modal-role" class="form-control">
+              <option value="user">User</option>
+              <option value="manager">Manager</option>
+              <option value="super_admin">Super Admin</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="modal-status">Status <span class="req-mark">*</span></label>
+            <select id="modal-status" class="form-control">
+              <option value="active">Active</option>
+              <option value="deactive">Deactive</option>
+            </select>
+          </div>
+        </div>
+
+        <p id="modal-self-note" class="field-hint hidden">You cannot demote or deactivate your own Super Admin account.</p>
+
+        <div class="modal-actions">
+          <button type="button" class="btn-outline-sm" onclick="closeUserModal()">Cancel</button>
+          <button type="submit" id="btn-modal-submit" class="btn-primary-sm">Create user</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Delete User Confirmation Modal -->
+  <div id="delete-user-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title" onclick="handleModalBackdropClick(event, 'delete-user-modal')">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-header">
+        <div>
+          <h2 id="delete-modal-title">Delete user account?</h2>
+          <p>This permanently removes the user and ends any active sessions.</p>
+        </div>
+        <button type="button" class="modal-close" aria-label="Close modal" onclick="closeDeleteModal()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="delete-target-box">
+        <strong id="delete-target-name">username</strong>
+        <span id="delete-target-email">email@example.com</span>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-outline-sm" onclick="closeDeleteModal()">Cancel</button>
+        <button type="button" id="btn-confirm-delete" class="btn-danger-sm" onclick="confirmDeleteUser()">Delete user</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Hidden routing compatibility elements -->
   <div class="hidden" aria-hidden="true">
     <button id="nav-login"></button>
@@ -493,6 +710,6 @@
     <button id="nav-dashboard"></button>
   </div>
 
-  <script src="/static/app.js?v=3"></script>
+  <script src="/static/app.js?v=4"></script>
 </body>
 </html>

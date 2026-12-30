@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/joho/godotenv"
@@ -216,6 +217,26 @@ func GetStoredPassword(db *gorm.DB, email string) (string, error) {
 		return "", result.Error
 	}
 	return user.Password, nil
+}
+
+// ValidatePasswordStrength enforces the shared password policy (8-72 chars, letter + number).
+func ValidatePasswordStrength(password string) error {
+	if len(password) < 8 || len(password) > 72 {
+		return errors.New("Password must be between 8 and 72 characters.")
+	}
+	var hasLetter, hasNumber bool
+	for _, ch := range password {
+		if unicode.IsLetter(ch) {
+			hasLetter = true
+		}
+		if unicode.IsNumber(ch) {
+			hasNumber = true
+		}
+	}
+	if !hasLetter || !hasNumber {
+		return errors.New("Password must include at least one letter and one number.")
+	}
+	return nil
 }
 
 func HashPassword(password string) (string, error) {

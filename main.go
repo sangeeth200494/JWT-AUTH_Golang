@@ -13,6 +13,7 @@ import (
 	"github.com/sangeeth200494/JWT-AUTH_Golang/helpers"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/login"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/middleware"
+	"github.com/sangeeth200494/JWT-AUTH_Golang/models"
 	"github.com/sangeeth200494/JWT-AUTH_Golang/passwordreset"
 	userhandlers "github.com/sangeeth200494/JWT-AUTH_Golang/user-handlers"
 )
@@ -35,7 +36,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 		if origin != "" && allowed[origin] {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 		}
@@ -58,7 +59,7 @@ func demoTokenHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	now := time.Now()
-	token, err := helpers.CreateToken(1, "demo_user", now, now, now, "active", "admin")
+	token, err := helpers.CreateToken(1, "demo_user", now, now, now, models.StatusActive, models.RoleUser)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(map[string]interface{}{
@@ -89,8 +90,8 @@ func demoTokenHandler(w http.ResponseWriter, r *http.Request) {
 		"user": map[string]interface{}{
 			"id":       1,
 			"username": "demo_user",
-			"role":     "admin",
-			"status":   "active",
+			"role":     models.RoleUser,
+			"status":   models.StatusActive,
 		},
 	})
 }
@@ -109,6 +110,7 @@ func main() {
 	router.HandleFunc("/login", login.LoginHandler).Methods("POST")
 	router.HandleFunc("/logout", login.LogoutHandler).Methods("POST", "GET")
 	router.HandleFunc("/api/v1/auth/logout", login.LogoutHandler).Methods("POST", "GET")
+	router.HandleFunc("/api/v1/auth/bootstrap-status", userhandlers.BootstrapStatus).Methods("GET")
 	router.HandleFunc("/users", userhandlers.RegisterUser).Methods("POST")
 	router.HandleFunc("/forgot-password", passwordreset.RequestCode).Methods("POST")
 	router.HandleFunc("/forgot-password/verify", passwordreset.VerifyCode).Methods("POST")
@@ -122,6 +124,18 @@ func main() {
 	privateRouter.HandleFunc("/protected", login.ProtectedHandler).Methods("GET")
 	privateRouter.HandleFunc("/api/v1/auth/session", login.SessionHandler).Methods("GET")
 	privateRouter.HandleFunc("/auth/session", login.SessionHandler).Methods("GET")
+
+	// Super Admin Only Routes
+	superAdminRouter := privateRouter.PathPrefix("/").Subrouter()
+	superAdminRouter.Use(middleware.RequireSuperAdmin)
+	superAdminRouter.HandleFunc("/users", userhandlers.ListUsers).Methods("GET")
+	superAdminRouter.HandleFunc("/admin/users", userhandlers.ListUsers).Methods("GET")
+	superAdminRouter.HandleFunc("/admin/users", userhandlers.CreateUserByAdmin).Methods("POST")
+	superAdminRouter.HandleFunc("/admin/users/{id:[0-9]+}", userhandlers.RetrieveUserByID).Methods("GET")
+	superAdminRouter.HandleFunc("/admin/users/{id:[0-9]+}", userhandlers.UpdateUser).Methods("PUT", "PATCH")
+	superAdminRouter.HandleFunc("/admin/users/{id:[0-9]+}/status", userhandlers.UpdateUserStatus).Methods("PUT", "PATCH")
+	superAdminRouter.HandleFunc("/admin/users/{id:[0-9]+}/role", userhandlers.UpdateUserRole).Methods("PUT", "PATCH")
+	superAdminRouter.HandleFunc("/admin/users/{id:[0-9]+}", userhandlers.DeleteUser).Methods("DELETE")
 
 	// Static UI Server with no-cache headers during active development
 	staticFileServer := http.FileServer(http.Dir("./static"))

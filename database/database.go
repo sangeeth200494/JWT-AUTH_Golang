@@ -82,6 +82,17 @@ func migrate(db *gorm.DB) error {
 	);`).Error; err != nil {
 		return err
 	}
+	if err := db.Exec(`DO $$
+	BEGIN
+		IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_role_check') THEN
+			ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('user', 'manager', 'super_admin')) NOT VALID;
+		END IF;
+		IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'users_status_check') THEN
+			ALTER TABLE users ADD CONSTRAINT users_status_check CHECK (status IN ('active', 'deactive')) NOT VALID;
+		END IF;
+	END $$;`).Error; err != nil {
+		return err
+	}
 	return db.Exec(`CREATE TABLE IF NOT EXISTS password_resets (
 		id BIGSERIAL PRIMARY KEY,
 		user_id BIGINT NOT NULL,

@@ -72,9 +72,9 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(&models.APIResponse{Code: 429, Message: "account locked", Details: "Too many failed attempts. Reset your password to unlock."})
 		return
 	}
-	if user.Status != "" && user.Status != "active" {
+	if user.Status != "" && user.Status != models.StatusActive {
 		w.WriteHeader(http.StatusForbidden)
-		json.NewEncoder(w).Encode(&models.APIResponse{Code: 403, Message: "account not active", Details: "This account is not active."})
+		json.NewEncoder(w).Encode(&models.APIResponse{Code: 403, Message: "account deactivated", Details: "This account is deactivated. Contact a super admin to reactivate it."})
 		return
 	}
 
@@ -255,6 +255,21 @@ func SessionHandler(w http.ResponseWriter, r *http.Request) {
 	role, _ := claims["role"].(string)
 	status, _ := claims["status"].(string)
 
+	// Prefer live account metadata populated by AuthMiddleware so role/status changes show immediately.
+	uid := uint64(userID)
+	if ctxID, ok := r.Context().Value(middleware.UserIDKey).(uint64); ok && ctxID > 0 {
+		uid = ctxID
+	}
+	if ctxUser, ok := r.Context().Value(middleware.UsernameKey).(string); ok && ctxUser != "" {
+		username = ctxUser
+	}
+	if ctxRole, ok := r.Context().Value(middleware.RoleKey).(string); ok && ctxRole != "" {
+		role = ctxRole
+	}
+	if ctxStatus, ok := r.Context().Value(middleware.StatusKey).(string); ok && ctxStatus != "" {
+		status = ctxStatus
+	}
+
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"authenticated":  true,
@@ -264,7 +279,7 @@ func SessionHandler(w http.ResponseWriter, r *http.Request) {
 		"masked_token":   maskedToken, // Safely masked, never raw!
 		"expires_at":     expTime.Format(time.RFC3339),
 		"user": map[string]interface{}{
-			"id":       uint64(userID),
+			"id":       uid,
 			"username": username,
 			"role":     role,
 			"status":   status,

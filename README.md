@@ -19,7 +19,12 @@ Built to show real backend engineering: security first, then clean structure.
   expiry, 5 attempts max, resend cooldown and send limits
 - **Hardened API** — mass-assignment-safe request DTOs, CORS origin
   allowlist, body-size limits, unknown-field rejection, profile access
-  limited to the owner or an admin
+  limited to the owner or a `super_admin`
+- **Role-based access control** — roles are `user`, `manager`, and
+  `super_admin`. The very first registered account automatically becomes
+  `super_admin`; only `super_admin` can fetch all users, create users with
+  assigned roles, update users, toggle `active` / `deactive` status, or delete
+  users. Both `manager` and `user` have standard user access only.
 - **Fails closed** — the server refuses to start without a strong
   `JWT_SECRET` (32+ characters); demo tokens exist only behind an explicit
   local-dev flag
@@ -68,12 +73,19 @@ in the server terminal instead of emailed.
 
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `POST` | `/users` | — | Register (role is always `user`) |
-| `POST` | `/login` | — | Login, sets HttpOnly session cookie |
+| `GET` | `/api/v1/auth/bootstrap-status` | — | Check if the first `super_admin` still needs to be created |
+| `POST` | `/users` | — | Register (first account becomes `super_admin`; all later signups are `user`) |
+| `POST` | `/login` | — | Login, sets HttpOnly session cookie (blocks `deactive` accounts) |
 | `POST` | `/logout` | Cookie/Bearer | Logout and revoke the token |
-| `GET` | `/api/v1/auth/session` | Cookie/Bearer | Session metadata (masked token only) |
+| `GET` | `/api/v1/auth/session` | Cookie/Bearer | Session metadata (masked token only, live role/status) |
 | `GET` | `/protected` | Cookie/Bearer | Example protected route |
-| `GET` | `/users/{id}` | Self or admin | View a profile |
+| `GET` | `/users/{id}` | Self or `super_admin` | View a profile |
+| `GET` | `/users` or `/admin/users` | `super_admin` | List/search/filter all users with role/status summary |
+| `POST` | `/admin/users` | `super_admin` | Create a new user and assign role (`user`, `manager`, `super_admin`) |
+| `PUT` / `PATCH` | `/admin/users/{id}` | `super_admin` | Update user profile, role, and/or status |
+| `PUT` / `PATCH` | `/admin/users/{id}/status` | `super_admin` | Change user status between `active` and `deactive` |
+| `PUT` / `PATCH` | `/admin/users/{id}/role` | `super_admin` | Assign user role (`user`, `manager`, `super_admin`) |
+| `DELETE` | `/admin/users/{id}` | `super_admin` | Permanently delete a user (blocks self/last super admin deletion) |
 | `POST` | `/forgot-password` | — | Email a 6-digit reset code |
 | `POST` | `/forgot-password/verify` | — | Verify code, get a reset token |
 | `POST` | `/forgot-password/reset` | Reset token | Set a new password, revoke old sessions |
