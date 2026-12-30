@@ -48,14 +48,15 @@ Built to show real backend engineering: security first, then clean structure.
 git clone https://github.com/sangeeth200494/JWT-AUTH_Golang.git
 cd JWT-AUTH_Golang
 
-cp .env.example .env        # set DB_PASSWORD and a 32+ character JWT_SECRET
-docker compose up -d        # PostgreSQL on :5432
-go run .                    # app on http://localhost:4000
+cp .env.example .env            # set DB_PASSWORD and a 32+ character JWT_SECRET
+docker compose up -d --build    # PostgreSQL on :5433 + Go API/UI on :4000
 ```
+
+To run the Go server directly on your host instead of in Docker, point `.env` at `DB_PORT=5433` (or your local PostgreSQL on `5432`) and run `go run .`.
 
 Open <http://localhost:4000> — register, sign in, view the session dashboard,
 try the forgot-password flow. With `MAIL_MODE=log`, the reset code is printed
-in the server terminal instead of emailed.
+in the server terminal (`docker logs jwt_auth_app`) instead of emailed.
 
 ## Configuration
 

@@ -209,15 +209,15 @@ func AuthMiddleware(next http.Handler) http.Handler {
 						writeAuthJSON(w, http.StatusUnauthorized, "Unauthorized: Account no longer exists", "Your account has been removed. Please contact a super admin.")
 						return
 					}
+					if state.Status != "" && state.Status != models.StatusActive {
+						writeAuthJSON(w, http.StatusForbidden, "account deactivated", "This account has been deactivated. Contact a super admin to reactivate it.")
+						return
+					}
 					if state.TokensValidAfter.Valid {
 						if iat, ok := claims["iat"].(float64); !ok || int64(iat) < state.TokensValidAfter.Time.Unix() {
 							writeAuthJSON(w, http.StatusUnauthorized, "Unauthorized: Session ended, please sign in again", "Your session was invalidated. Please sign in again.")
 							return
 						}
-					}
-					if state.Status != "" && state.Status != models.StatusActive {
-						writeAuthJSON(w, http.StatusForbidden, "account deactivated", "This account has been deactivated. Contact a super admin to reactivate it.")
-						return
 					}
 					if state.Username != "" {
 						username = state.Username
